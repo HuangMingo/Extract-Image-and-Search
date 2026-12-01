@@ -167,18 +167,18 @@ def eq(values):
 
 
 p("3.2.2. Thực hiện trích rút các đặc trưng đã chọn từ bộ dữ liệu", "Title")
-p("Sau khi bộ dữ liệu được tiền xử lý, đối tượng chính được làm nổi bật và ảnh được chuẩn hóa về dạng RGBA 512 × 512, hệ thống thực hiện trích rút đặc trưng theo cùng một quy trình cho từng ảnh. Mặt nạ alpha xác định vùng đối tượng; các giá trị RGB ngoài vùng này được đặt bằng 0. Đặc trưng màu được tính trên ảnh 512 × 512, còn các đặc trưng LBP, HOG và Gabor sử dụng ảnh xám 128 × 128.")
+p("Sau khi bộ dữ liệu được tiền xử lý, đối tượng chính được làm nổi bật và ảnh được chuẩn hóa về dạng RGBA 512 × 512, hệ thống thực hiện trích rút đặc trưng theo cùng một quy trình cho từng ảnh. Mặt nạ alpha xác định vùng đối tượng; các giá trị RGB ngoài vùng này được đặt bằng 0. Đặc trưng màu được tính trên ảnh 512 × 512; LBP và Gabor dùng ảnh xám 128 × 128; HOG dùng cả ảnh xám và alpha mask 128 × 128.")
 p("Với mỗi ảnh, hệ thống tạo ra năm nhóm mô tả bổ trợ nhau:")
 bullet("Đặc trưng phân bố màu toàn cục bằng histogram HSV (HSV Global).")
 bullet("Đặc trưng phân bố màu theo không gian bằng histogram HSV trên lưới 2 × 2 (HSV Spatial).")
 bullet("Đặc trưng kết cấu cục bộ bằng LBP trên lưới 4 × 4 (LBP Spatial).")
 bullet("Đặc trưng hướng gradient và cấu trúc biên bằng HOG.")
-bullet("Đặc trưng kết cấu đa tỉ lệ, đa hướng bằng Gabor trên lưới 4 × 4 (Gabor Spatial).")
+bullet("Đặc trưng kết cấu đa tỉ lệ, đa hướng bằng Gabor trên lưới 8 × 8 (Gabor Spatial).")
 p("Histogram HSV toàn cục gồm 18 × 4 × 4 = 288 bin, biểu diễn tỉ lệ xuất hiện của các tổ hợp màu trong vùng đối tượng. Histogram HSV không gian sử dụng cùng cách lượng tử hóa cho bốn ô lưới, tạo 4 × 288 = 1.152 giá trị và giữ thêm thông tin phân bố màu theo vị trí. Mỗi histogram được chia cho số pixel hợp lệ trong vùng trước khi chuẩn hóa vector.")
-p("LBP sử dụng 8 điểm lân cận, bán kính 1 và phương pháp uniform. Mỗi ô lưới có histogram 10 bin, tạo vector 4 × 4 × 10 = 160 chiều. HOG sử dụng 9 hướng gradient, ô 16 × 16 pixel, khối 2 × 2 ô và chuẩn hóa L2-Hys, tạo vector 7 × 7 × 2 × 2 × 9 = 1.764 chiều.")
-p("Gabor gồm 16 bộ lọc được tạo từ bốn bước sóng 4, 8, 16, 32 pixel và bốn hướng 0°, 45°, 90°, 135°. Với mỗi bộ lọc, hệ thống lấy trung bình và độ lệch chuẩn của trị tuyệt đối đáp ứng trong từng ô lưới. Vector Gabor thu được có 4 × 4 × 16 × 2 = 512 chiều. Mặt nạ được co trước khi lấy thống kê LBP và Gabor để hạn chế ảnh hưởng của nền ở gần biên đối tượng; HOG được tính trên toàn ảnh xám đã đặt nền bằng 0.")
+p("LBP sử dụng 8 điểm lân cận, bán kính 1 và phương pháp uniform. Mỗi ô lưới có histogram 10 bin, tạo vector 4 × 4 × 10 = 160 chiều. HOG sử dụng 9 hướng gradient, ô 16 × 16 pixel, khối 2 × 2 ô và chuẩn hóa L2-Hys. HOG ảnh xám và HOG alpha mask đều có 1.764 chiều, được chuẩn hóa riêng, nhân căn tỷ trọng nội bộ 0,60 và 0,40 rồi ghép thành vector HOG 3.528 chiều.")
+p("Gabor gồm 16 bộ lọc được tạo từ bốn bước sóng 4, 8, 16, 32 pixel và bốn hướng 0°, 45°, 90°, 135°. Với mỗi bộ lọc, hệ thống lấy trung bình và độ lệch chuẩn của trị tuyệt đối đáp ứng trong từng ô lưới. Vector Gabor thu được có 8 × 8 × 16 × 2 = 2.048 chiều. Mặt nạ được co trước khi lấy thống kê LBP và Gabor để hạn chế ảnh hưởng của nền ở gần biên đối tượng; HOG ảnh xám giữ cấu trúc bên trong còn HOG alpha mask bổ sung đường bao silhouette.")
 p("Cách tổ chức này kết hợp thông tin màu sắc, bố cục màu, cấu trúc biên và kết cấu bề mặt. Các nhóm mô tả cung cấp những góc nhìn khác nhau về ảnh, hỗ trợ so sánh cả hình dáng và hoa văn của động vật.")
-weight_intro = p("Sau bước trích rút, hệ thống chuẩn hóa L2 độc lập cho từng nhóm trước khi ghép nối. Việc này đưa các vector hợp lệ về cùng chuẩn, hạn chế chênh lệch độ lớn giữa các nhóm và cho phép điều khiển mức đóng góp bằng trọng số. Cấu hình hiện tại ưu tiên Gabor với trọng số 0,50 để nhấn mạnh kết cấu đa hướng và đa tỉ lệ. Phân bố trọng số được trình bày trong Bảng 3.1.")
+weight_intro = p("Sau bước trích rút, hệ thống chuẩn hóa L2 độc lập cho từng nhóm trước khi ghép nối. Việc này đưa các vector hợp lệ về cùng chuẩn, hạn chế chênh lệch độ lớn giữa các nhóm và cho phép điều khiển mức đóng góp bằng trọng số. Cấu hình hiện tại phân bổ trọng số 0,30 cho Gabor và 0,25 cho HOG; bên trong HOG, ảnh xám và alpha mask lần lượt chiếm 0,60 và 0,40. Phân bố trọng số được trình bày trong Bảng 3.1.")
 weight_intro.paragraph_format.page_break_before = True
 
 headers = ["Nhóm\nđặc trưng", "Trọng\nsố", "Vai trò chính", "Giải thích phân bố"]
@@ -251,14 +251,14 @@ bullet("Ký hiệu ‖ trong biểu thức ghép nối biểu thị việc nối
 p("Nhân với căn bậc hai trọng số giúp tích vô hướng giữa hai vector kết hợp bằng tổng có trọng số của các độ tương đồng cosine thành phần:")
 eq([sup("v", "(a)"), " · ", sup("v", "(b)"), " = ", summation("i = 1", "5", [sub("w", "i"), " (", sup(sub(hat("f"), "i"), "(a)"), " · ", sup(sub(hat("f"), "i"), "(b)"), ")"])])
 p("Nếu nhân trực tiếp vector thành phần với wᵢ thì mức đóng góp trong tích vô hướng sẽ là wᵢ². Vì vậy, công thức sử dụng căn trọng số phù hợp với cách tính điểm tổng hợp trong chế độ cosine của hệ thống. Với các vector thành phần hợp lệ có chuẩn bằng 1, vector kết hợp cũng có chuẩn xấp xỉ 1.")
-p("Kết quả của bước này là một vector đặc trưng hợp nhất có 288 + 1.152 + 160 + 1.764 + 512 = 3.876 chiều. Biểu diễn này giữ thông tin của cả năm nhóm và phản ánh mức ưu tiên của cấu hình khi so khớp ảnh. Cùng quy trình trích rút, chuẩn hóa và thứ tự ghép được áp dụng cho ảnh trong kho và ảnh truy vấn để bảo đảm các vector có thể so sánh trực tiếp.")
+p("Kết quả của bước này là một vector đặc trưng hợp nhất có 288 + 1.152 + 160 + 3.528 + 2.048 = 7.176 chiều. Biểu diễn này giữ thông tin của cả năm nhóm và phản ánh mức ưu tiên của cấu hình khi so khớp ảnh. Cùng quy trình trích rút, chuẩn hóa và thứ tự ghép được áp dụng cho ảnh trong kho và ảnh truy vấn để bảo đảm các vector có thể so sánh trực tiếp.")
 
 doc.core_properties.title = "3.2.2. Thực hiện trích rút các đặc trưng đã chọn từ bộ dữ liệu"
-doc.core_properties.subject = "Năm nhóm đặc trưng và vector hợp nhất 3876 chiều"
+doc.core_properties.subject = "Năm nhóm đặc trưng và vector hợp nhất 7176 chiều"
 doc.core_properties.author = ""
 doc.core_properties.keywords = "HSV, LBP, HOG, Gabor, L2, trích rút đặc trưng"
-assert COMBINED_FEATURE_DIM == 3876
-assert [FEATURE_DIMS[name] for name in FEATURE_ORDER] == [288, 1152, 160, 1764, 512]
+assert COMBINED_FEATURE_DIM == 7176
+assert [FEATURE_DIMS[name] for name in FEATURE_ORDER] == [288, 1152, 160, 3528, 2048]
 assert abs(sum(DEFAULT_CONFIG.weight_map.values()) - 1.0) < 1e-12
 assert not OUT.exists() or "--replace" in sys.argv, f"Output already exists: {OUT.name}"
 doc.save(OUT)

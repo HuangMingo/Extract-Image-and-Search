@@ -4,3 +4,6 @@ output/
 weights/clip/
 .test-deps/
 /tmp/
+database/connection.local.json
+.env
+.venv/

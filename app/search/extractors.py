@@ -147,11 +147,9 @@ def extract_lbp_spatial(
     )
 
 
-def extract_hog(
-    prepared: PreparedImage, config: FeatureConfig = DEFAULT_CONFIG
-) -> FeatureVector:
+def _hog_tensor(image: np.ndarray, config: FeatureConfig) -> np.ndarray:
     tensor = hog(
-        prepared.gray_128,
+        image,
         orientations=config.hog_orientations,
         pixels_per_cell=config.hog_pixels_per_cell,
         cells_per_block=config.hog_cells_per_block,
@@ -161,12 +159,54 @@ def extract_hog(
         feature_vector=False,
         channel_axis=None,
     )
-    expected_shape = (7, 7, 2, 2, 9)
+    cells_y = image.shape[0] // config.hog_pixels_per_cell[0]
+    cells_x = image.shape[1] // config.hog_pixels_per_cell[1]
+    blocks_y = cells_y - config.hog_cells_per_block[0] + 1
+    blocks_x = cells_x - config.hog_cells_per_block[1] + 1
+    expected_shape = (
+        blocks_y,
+        blocks_x,
+        config.hog_cells_per_block[0],
+        config.hog_cells_per_block[1],
+        config.hog_orientations,
+    )
     if tensor.shape != expected_shape:
         raise ValueError(f"HOG shape {tensor.shape}, cần {expected_shape}.")
+    return np.asarray(tensor, dtype=np.float32).reshape(-1)
+
+
+def _unit_or_zero(values: np.ndarray, eps: float) -> np.ndarray:
+    vector = np.asarray(values, dtype=np.float32).reshape(-1)
+    norm = float(np.linalg.norm(vector.astype(np.float64)))
+    if norm <= eps:
+        return np.zeros_like(vector)
+    return (vector / norm).astype(np.float32)
+
+
+def extract_hog(
+    prepared: PreparedImage, config: FeatureConfig = DEFAULT_CONFIG
+) -> FeatureVector:
+    shares = np.asarray(
+        [config.hog_gray_share, config.hog_mask_share], dtype=np.float64
+    )
+    if np.any(shares < 0) or not np.isclose(float(shares.sum()), 1.0):
+        raise ValueError(
+            "hog_gray_share và hog_mask_share phải không âm và có tổng bằng 1."
+        )
+
+    gray_hog = _unit_or_zero(_hog_tensor(prepared.gray_128, config), config.l2_eps)
+    mask_hog = _unit_or_zero(
+        _hog_tensor(prepared.mask_128.astype(np.float32), config), config.l2_eps
+    )
+    combined_hog = np.concatenate(
+        (
+            np.sqrt(config.hog_gray_share) * gray_hog,
+            np.sqrt(config.hog_mask_share) * mask_hog,
+        )
+    )
     return _finalize(
         "hog",
-        tensor.reshape(-1),
+        combined_hog,
         config,
         valid_count=int(np.count_nonzero(prepared.mask_128)),
     )

@@ -15,7 +15,7 @@ FEATURE_TITLES = {
     "hsv_spatial": "Spatial Color Histogram · HSV 2×2",
     "lbp_spatial": "LBP Histogram · lưới 4×4",
     "hog": "HOG · Histogram of Oriented Gradients",
-    "gabor_spatial": "Gabor Texture · lưới 4×4",
+    "gabor_spatial": "Gabor Texture · lưới 8×8",
 }
 
 
@@ -68,7 +68,9 @@ def _parameters(name: str, config: FeatureConfig) -> str:
         )
     if name == "hog":
         return (
-            f"gray {config.gray_size}×{config.gray_size}; orientations={config.hog_orientations}; "
+            f"gray + alpha mask {config.gray_size}×{config.gray_size}; "
+            f"tỷ trọng nội bộ={config.hog_gray_share:.2f}/{config.hog_mask_share:.2f}; "
+            f"orientations={config.hog_orientations}; "
             f"pixels/cell={config.hog_pixels_per_cell}; cells/block={config.hog_cells_per_block}; "
             f"block norm={config.hog_block_norm}; transform_sqrt={config.hog_transform_sqrt}"
         )
@@ -124,6 +126,11 @@ def build_feature_chart(
         "Chỉ số": indices,
         "Giá trị": shown,
     }
+    if feature.name == "hog":
+        gray_dimension = dimension // 2
+        data["Nguồn HOG"] = np.where(
+            indices < gray_dimension, "Ảnh xám", "Alpha mask"
+        )
     if feature.name in {"hsv_spatial", "lbp_spatial", "gabor_spatial"}:
         data["Vùng"] = _region_labels(feature.name, dimension, config)[start:stop]
     dataframe = pd.DataFrame(data)

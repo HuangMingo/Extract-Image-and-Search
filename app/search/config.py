@@ -10,8 +10,8 @@ FEATURE_DIMS = {
     "hsv_global": 288,
     "hsv_spatial": 1152,
     "lbp_spatial": 160,
-    "hog": 1764,
-    "gabor_spatial": 512,
+    "hog": 3528,
+    "gabor_spatial": 2048,
 }
 
 COMBINED_FEATURE_DIM = sum(FEATURE_DIMS.values())
@@ -21,9 +21,9 @@ COMBINED_FEATURE_DIM = sum(FEATURE_DIMS.values())
 class FeatureConfig:
     """Cấu hình các bộ mô tả dùng cho tìm kiếm ảnh động vật."""
 
-    config_version: str = "animal-face-v1"
+    config_version: str = "animal-face-v3"
     schema_version: str = "animal-feature-result-v1"
-    extractor_version: str = "0.1.0"
+    extractor_version: str = "0.3.0"
     color_size: int = 512
     gray_size: int = 128
     size_mode: str = "strict"
@@ -46,8 +46,10 @@ class FeatureConfig:
     hog_cells_per_block: tuple[int, int] = (2, 2)
     hog_block_norm: str = "L2-Hys"
     hog_transform_sqrt: bool = False
-    gabor_rows: int = 4
-    gabor_cols: int = 4
+    hog_gray_share: float = 0.60
+    hog_mask_share: float = 0.40
+    gabor_rows: int = 8
+    gabor_cols: int = 8
     gabor_wavelengths: tuple[float, ...] = (4.0, 8.0, 16.0, 32.0)
     gabor_orientations: int = 4
     gabor_kernel_size: int = 21
@@ -56,11 +58,11 @@ class FeatureConfig:
     background_gray: int = 0
     l2_eps: float = 1e-12
     weights: tuple[tuple[str, float], ...] = (
-        ("hsv_global", 0.05),
-        ("hsv_spatial", 0.15),
-        ("lbp_spatial", 0.15),
-        ("hog", 0.15),
-        ("gabor_spatial", 0.50),
+        ("hsv_global", 0.00),
+        ("hsv_spatial", 0.1),
+        ("lbp_spatial", 0.35),
+        ("hog", 0.25),
+        ("gabor_spatial", 0.30),
     )
 
     def as_dict(self) -> dict:

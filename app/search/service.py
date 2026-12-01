@@ -21,6 +21,7 @@ from .index import LocalSearchIndex, SearchItem
 from .models import FeatureResult
 from .pipeline import extract_features
 from .preprocess import prepare_image
+from .postgres import PostgresSearchIndex
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 
@@ -54,13 +55,16 @@ def standardize_rgba(image: Image.Image) -> Image.Image:
 
 
 class ImageSearchService:
-    def __init__(self, database_root: Path) -> None:
+    def __init__(self, database_root: Path, *, backend: str = 'local') -> None:
         self.database_root = database_root
         self.hog_output_directory = (
             database_root.resolve().parent / "output" / "hog extract"
         )
-        self._index: LocalSearchIndex | None = None
+        self._index: LocalSearchIndex | PostgresSearchIndex | None = None
         self._lock = Lock()
+        if backend not in {'local', 'postgres'}:
+            raise ValueError('Search backend must be local or postgres')
+        self.backend = backend
 
     def _build_index(self) -> LocalSearchIndex:
         items: list[SearchItem] = []
@@ -100,11 +104,11 @@ class ImageSearchService:
             target_pca_dim=128,
         )
 
-    def get_index(self) -> LocalSearchIndex:
+    def get_index(self) -> LocalSearchIndex | PostgresSearchIndex:
         if self._index is None:
             with self._lock:
                 if self._index is None:
-                    self._index = self._build_index()
+                    self._index = PostgresSearchIndex() if self.backend == 'postgres' else self._build_index()
         return self._index
 
     @staticmethod
@@ -121,40 +125,60 @@ class ImageSearchService:
     def search(
         self,
         source: str | Path,
-        processor: Any,
+        processor: Any = None,
         *,
+        settings=None,
+        processor_factory=None,
         metric: str = "cosine",
         top_k: int = 5,
+        progress=None,
     ) -> SearchOutput:
         started = time.perf_counter()
+        resolved_settings = settings if settings is not None else getattr(processor, 'settings', None)
+        if resolved_settings is None:
+            raise ValueError('Cần cấu hình xử lý ảnh trước khi tìm kiếm.')
         # Validate bytes, format, decodeability and size through the same
         # project contract before either alpha reuse or model inference.
         try:
-            load_validated_image(source, processor.settings)
+            load_validated_image(source, resolved_settings)
         except ImageValidationError as exc:
             raise ValueError(str(exc)) from exc
         input_file = preserve_uploaded_input(
-            source, processor.settings.output_directory
+            source, resolved_settings.output_directory
         )
+        input_ready = time.perf_counter()
         if self._has_useful_alpha(input_file):
             with Image.open(input_file) as opened:
                 query_image = standardize_rgba(opened)
             preprocessing = "existing_alpha"
         else:
+            if processor is None:
+                if processor_factory is None:
+                    raise ValueError('Ảnh chưa tách nền cần bộ xử lý tách nền.')
+                processor = processor_factory()
             detected = processor.detect(input_file)
             removed = processor.process_detection(detected, selected_index=0)
             query_image = standardize_rgba(removed.output)
             preprocessing = removed.metadata.get("detection_method", "yolo_rembg")
 
+        preprocessing_ready = time.perf_counter()
+        if progress is not None:
+            progress(0.45, desc='Đang trích xuất 5 nhóm đặc trưng…')
         prepared = prepare_image(np.asarray(query_image, dtype=np.uint8))
         features = extract_features(prepared)
+        features_ready = time.perf_counter()
         save_hog_visualization(
             prepared,
             self.hog_output_directory,
             Path(input_file).stem,
         )
+        visualization_ready = time.perf_counter()
         index = self.get_index()
+        index_ready = time.perf_counter()
+        if progress is not None:
+            progress(0.7, desc='Đang truy vấn PostgreSQL tìm ảnh tương đồng…')
         response = index.search(features, top_k=top_k, metric=metric)
+        database_ready = time.perf_counter()
         gallery = [
             (
                 match["source"],
@@ -181,6 +205,14 @@ class ImageSearchService:
             "fallback_used": response["fallback_used"],
             "top_k": len(response["matches"]),
             "elapsed_seconds": round(time.perf_counter() - started, 3),
+            "timings_seconds": {
+                "input_validation": round(input_ready - started, 3),
+                "preprocessing": round(preprocessing_ready - input_ready, 3),
+                "feature_extraction": round(features_ready - preprocessing_ready, 3),
+                "hog_visualization": round(visualization_ready - features_ready, 3),
+                "index_initialization": round(index_ready - visualization_ready, 3),
+                "database_query": round(database_ready - index_ready, 3),
+            },
             "index": index.stats(),
             "matches": response["matches"],
         }

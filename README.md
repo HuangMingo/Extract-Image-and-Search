@@ -134,3 +134,22 @@ run.py
 ```
 
 Ảnh kết quả giữ nguyên kích thước ảnh gốc, chỉ dịch foreground vào giữa canvas trong suốt. Khi xử lý từ giao diện, kết quả được tự động lưu dưới dạng PNG với cùng phần tên, ví dụ `tiger_001.jpg` thành `tiger_001.png`.
+
+### Trích xuất và nạp PostgreSQL
+
+`tools/import_animal_db.py` dùng lại pipeline hiện tại để trích xuất ảnh trong `public`, fit PCA 128 chiều và nạp vào bảng `public.animal` đã tạo. Cài các thư viện trong `requirements.txt`, cấu hình kết nối bằng `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` và `PGPASSWORD` hoặc `pgpass.conf`. Mặc định là `localhost:5432`, database `BTL_HCSDLĐPT`, user `postgres`; không lưu mật khẩu trong mã nguồn.
+
+```powershell
+.venv/Scripts/python.exe tools/import_animal_db.py --check
+.venv/Scripts/python.exe tools/import_animal_db.py
+```
+
+Có thể chạy riêng `--extract-only`, sau đó `--load-only` để không trích xuất lại. Kết quả nằm trong `output/database`: `features.npz`, `pca_model.npz` và báo cáo JSON. Giữ `pca_model.npz` để ảnh truy vấn dùng đúng mean/components đã fit; không fit PCA riêng cho ảnh truy vấn. Khi nạp lại, bản ghi cùng `image_path` được cập nhật trong một giao dịch.
+
+`animal.image_path` lưu đường dẫn tương đối so với thư mục gốc dự án, dùng dấu `/`, ví dụ `public/arctic-fox/arctic_fox_001.png`. Khi đọc ảnh, ghép `PROJECT_ROOT / image_path`; không phụ thuộc thư mục làm việc hay tên ổ đĩa của máy.
+
+Nếu chỉ thay đổi `weights` trong `app/search/config.py`, chạy `.venv/Scripts/python.exe tools/reweight_animal_db.py`. Công cụ sao lưu dữ liệu, đọc 5 vector đã chuẩn hóa từ DB, ghép lại vector và fit PCA 128 chiều, cập nhật `combined`, `pca_features`, `pca_model_id`, metadata và file mô hình. Các cột đặc trưng riêng được giữ nguyên; thay đổi tham số trích xuất khác trọng số sẽ bị từ chối.
+
+Nếu chỉ có phiên đăng nhập pgAdmin, chạy `--export-pgadmin` sau bước trích xuất rồi mở `output/database/load_animal_pgadmin.sql` trong Query Tool của database đích. Script này dùng server-side COPY trên PostgreSQL chạy cùng máy và cấu trúc 12 cột như bảng đã tạo trong pgAdmin; PostgreSQL phải có quyền đọc file CSV.
+
+Giao diện tự tách nền (hoặc dùng alpha có sẵn), trích xuất đặc trưng và truy vấn PostgreSQL sau khi upload ảnh. Nút tìm kiếm cho phép chạy lại sau khi thay đổi Top-K/metric. Điền thông tin kết nối trong `.env` (đã loại khỏi Git), hoặc dùng các biến môi trường `PG*`. Trong PostgreSQL, các điểm cosine/L2 của 5 nhóm đặc trưng được tính bằng pgvector, cộng theo trọng số hiện tại và xếp hạng; khoảng cách PCA dùng để phân định khi điểm bằng nhau. Chỉ các hàng khớp `pca_model_id` và fingerprint cấu hình mới tham gia tìm kiếm. Giao diện không tự trích xuất lại kho ảnh hay fit lại PCA khi truy vấn.

@@ -79,7 +79,26 @@ class FeatureExtractionTests(unittest.TestCase):
             )
         self.assertEqual(len(charts["hog"].dataframe), 128)
         self.assertEqual(int(charts["hog"].dataframe.iloc[0]["Chỉ số"]), 256)
-        self.assertIn("[256, 383] / 1764", charts["hog"].summary_markdown)
+        self.assertIn("[256, 383] / 3528", charts["hog"].summary_markdown)
+
+    def test_hog_combines_gray_and_alpha_mask_with_configured_shares(self):
+        result = extract_features(
+            prepare_image(np.asarray(rgba_fixture(), dtype=np.uint8))
+        )
+        values = result.features["hog"].l2_values
+        gray_hog, mask_hog = np.split(values, 2)
+
+        self.assertEqual(values.size, 3528)
+        self.assertAlmostEqual(
+            float(np.linalg.norm(gray_hog)),
+            np.sqrt(DEFAULT_CONFIG.hog_gray_share),
+            places=5,
+        )
+        self.assertAlmostEqual(
+            float(np.linalg.norm(mask_hog)),
+            np.sqrt(DEFAULT_CONFIG.hog_mask_share),
+            places=5,
+        )
 
     def test_chart_rejects_nan_instead_of_rendering_empty_result(self):
         result = extract_features(
@@ -95,7 +114,8 @@ class FeatureExtractionTests(unittest.TestCase):
         )
         gabor = result.features["gabor_spatial"]
         self.assertTrue(gabor.valid)
-        self.assertEqual(gabor.dim, 512)
+        self.assertEqual(gabor.dim, 2048)
+        self.assertEqual(len(gabor.region_valid_counts), 64)
         self.assertTrue(np.all(np.isfinite(gabor.l2_values)))
         self.assertAlmostEqual(float(np.linalg.norm(gabor.l2_values)), 1.0, places=5)
 

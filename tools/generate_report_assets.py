@@ -90,8 +90,8 @@ def save_feature_vectors(feature_result) -> None:
         ("hsv_global", "HSV toàn cục · 288 chiều", "#2563EB", "bar"),
         ("hsv_spatial", "HSV lưới 2×2 · 1.152 chiều", "#0F766E", "line"),
         ("lbp_spatial", "LBP lưới 4×4 · 160 chiều", "#D97706", "bar"),
-        ("hog", "HOG · 1.764 chiều", "#7C3AED", "line"),
-        ("gabor_spatial", "Gabor lưới 4×4 · 512 chiều", "#DC2626", "line"),
+        ("hog", "HOG gray + mask · 3.528 chiều", "#7C3AED", "line"),
+        ("gabor_spatial", "Gabor lưới 8×8 · 2.048 chiều", "#DC2626", "line"),
     ]
     for ax, (name, title, color, kind) in zip(axes.ravel(), specifications):
         values = vectors[name]
@@ -133,7 +133,7 @@ def save_component_scores(details: dict) -> None:
     matches = details["matches"][1:]
     labels = [f"#{m['rank']} {Path(m['source']).stem}" for m in matches]
     names = ["hsv_global", "hsv_spatial", "lbp_spatial", "hog", "gabor_spatial"]
-    display = ["HSV toàn cục", "HSV 2×2", "LBP 4×4", "HOG", "Gabor 4×4"]
+    display = ["HSV toàn cục", "HSV 2×2", "LBP 4×4", "HOG", "Gabor 8×8"]
     colors = ["#2563EB", "#0F766E", "#D97706", "#7C3AED", "#DC2626"]
     x = np.arange(len(labels))
     width = 0.15

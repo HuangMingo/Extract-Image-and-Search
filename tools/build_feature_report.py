@@ -297,7 +297,7 @@ def build() -> None:
     add_heading(doc, "Tóm tắt kết quả", 1)
     add_body(
         doc,
-        "Repository triển khai năm nhóm đặc trưng thủ công cho ảnh động vật đã tách nền: histogram HSV toàn cục, histogram HSV theo lưới 2×2, LBP theo lưới 4×4, HOG và Gabor không gian theo lưới 4×4. Năm vector có số chiều lần lượt là 288, 1.152, 160, 1.764 và 512. Sau chuẩn hóa L2, chúng được nhân căn bậc hai của trọng số rồi ghép thành vector 3.876 chiều. Gabor nhận trọng số lớn nhất 0,50 để ưu tiên cấu trúc texture đa tỉ lệ và đa hướng; tổng trọng số của hai đặc trưng HSV là 0,20.",
+        "Repository triển khai năm nhóm đặc trưng thủ công cho ảnh động vật đã tách nền: histogram HSV toàn cục, histogram HSV theo lưới 2×2, LBP theo lưới 4×4, HOG và Gabor không gian theo lưới 8×8. HOG ghép hai biểu diễn 1.764 chiều từ ảnh xám và alpha mask, tạo nhóm HOG 3.528 chiều. Năm vector có số chiều lần lượt là 288, 1.152, 160, 3.528 và 2.048; sau chuẩn hóa L2 và nhân căn trọng số, chúng tạo vector 7.176 chiều. Gabor nhận trọng số 0,30; HOG nhận 0,25; tổng trọng số hai đặc trưng HSV là 0,35.",
     )
     add_body(
         doc,
@@ -313,11 +313,11 @@ def build() -> None:
         doc,
         ["Nhóm", "Kích thước đầu vào", "Cấu hình chính", "Số chiều", "Trọng số"],
         [
-            ["HSV toàn cục", "RGB 512×512 và alpha", "18×4×4 bins", "288", "0,05"],
+            ["HSV toàn cục", "RGB 512×512 và alpha", "18×4×4 bins", "288", "0,20"],
             ["HSV lưới", "RGB 512×512 và alpha", "Lưới 2×2; 288 bins mỗi vùng", "1.152", "0,15"],
-            ["LBP lưới", "Gray 128×128 và mask", "P=8, R=1, uniform; lưới 4×4", "160", "0,15"],
-            ["HOG", "Gray 128×128", "9 hướng; cell 16×16; block 2×2", "1.764", "0,15"],
-            ["Gabor lưới", "Gray 128×128 và mask", "4 bước sóng; 4 hướng; lưới 4×4", "512", "0,50"],
+            ["LBP lưới", "Gray 128×128 và mask", "P=8, R=1, uniform; lưới 4×4", "160", "0,10"],
+            ["HOG", "Gray và alpha mask 128×128", "9 hướng; cell 16×16; block 2×2", "3.528", "0,25"],
+            ["Gabor lưới", "Gray 128×128 và mask", "4 bước sóng; 4 hướng; lưới 8×8", "2.048", "0,30"],
         ],
         [2.6, 3.2, 6.2, 2.0, 1.8],
     )
@@ -369,24 +369,24 @@ def build() -> None:
     add_heading(doc, "Histogram hướng gradient HOG", 1)
     add_body(
         doc,
-        "HOG cũng dùng ảnh xám 128×128. Cấu hình có 9 hướng gradient, cell 16×16 pixel, block 2×2 cell, chuẩn hóa block L2 Hys và không dùng transform_sqrt. Ảnh 128×128 tạo lưới 8×8 cell; cửa sổ block trượt một cell nên có 7×7 block. Mỗi block chứa 2×2×9 giá trị.",
+        "HOG dùng hai biểu diễn 128×128: ảnh xám để mô tả đường nét bên trong và alpha mask nhị phân để mô tả silhouette. Cấu hình có 9 hướng gradient, cell 16×16 pixel, block 2×2 cell, chuẩn hóa block L2 Hys và không dùng transform_sqrt. Mỗi biểu diễn tạo lưới 8×8 cell; cửa sổ block trượt một cell nên có 7×7 block và 1.764 giá trị.",
     )
-    add_formula(doc, "dHOG = 7 × 7 × 2 × 2 × 9 = 1.764")
+    add_formula(doc, "dHOG = 2 × (7 × 7 × 2 × 2 × 9) = 3.528")
     add_body(
         doc,
-        "Tensor HOG được làm phẳng theo đúng thứ tự mà thư viện trả về, rồi chuẩn hóa L2 ở cấp toàn vector. HOG cung cấp thông tin hình dáng và biên định hướng của đối tượng với trọng số 0,15.",
+        "Hai tensor HOG được làm phẳng và chuẩn hóa L2 riêng. HOG ảnh xám được nhân √0,60, HOG alpha mask được nhân √0,40 rồi ghép và chuẩn hóa thành một nhóm HOG. Nhóm này cung cấp đồng thời cấu trúc bên trong và đường bao đối tượng với trọng số 0,25.",
     )
 
-    add_heading(doc, "Gabor đa tỉ lệ theo lưới 4×4", 1)
+    add_heading(doc, "Gabor đa tỉ lệ theo lưới 8×8", 1)
     add_body(
         doc,
         "Bộ mô tả Gabor dùng ảnh xám 128×128 với bốn bước sóng 4, 8, 16 và 32 pixel cùng bốn hướng 0, 45, 90 và 135 độ. Mỗi kernel có kích thước 21×21, sigma bằng 0,56 lần bước sóng và gamma bằng 0,5. Kernel được trừ trung bình và chuẩn hóa trước phép lọc để giảm thành phần một chiều và cân bằng đáp ứng giữa các thang đo.",
     )
     add_body(
         doc,
-        "Alpha mask được co bằng kernel 21×21 trước khi thống kê nhằm loại vùng mà cửa sổ Gabor có thể chạm nền trong suốt. Ảnh được chia thành 16 vùng; với mỗi tổ hợp bước sóng và hướng, hệ thống lấy trung bình và độ lệch chuẩn của trị tuyệt đối đáp ứng lọc trong foreground. Vì vậy mỗi vùng có 4×4×2 = 32 giá trị.",
+        "Alpha mask được co bằng kernel 21×21 trước khi thống kê nhằm loại vùng mà cửa sổ Gabor có thể chạm nền trong suốt. Ảnh được chia thành 64 vùng; với mỗi tổ hợp bước sóng và hướng, hệ thống lấy trung bình và độ lệch chuẩn của trị tuyệt đối đáp ứng lọc trong foreground. Vì vậy mỗi vùng có 4×4×2 = 32 giá trị.",
     )
-    add_formula(doc, "dGabor = 4 × 4 vùng × 4 bước sóng × 4 hướng × 2 thống kê = 512")
+    add_formula(doc, "dGabor = 8 × 8 vùng × 4 bước sóng × 4 hướng × 2 thống kê = 2.048")
     add_body(
         doc,
         "Gabor mô tả phân bố năng lượng texture chứ không trực tiếp đếm đốm. Lông sói và đốm báo có thể tạo phổ texture gần nhau; do đó điểm Gabor phải được hiểu là độ tương đồng về tần số và hướng, không phải xác suất hai ảnh thuộc cùng loài.",
@@ -399,8 +399,8 @@ def build() -> None:
         doc,
         "Chỉ khi cả năm vector hợp lệ, pipeline mới tạo vector kết hợp. Với mỗi nhóm i, vector L2 fi được nhân với căn bậc hai của trọng số wi rồi ghép nối. Cách nhân căn bậc hai làm cho tích vô hướng giữa hai vector kết hợp bằng tổng có trọng số của năm độ tương đồng cosine thành phần.",
     )
-    add_formula(doc, "F = [√0,05 fHSV; √0,15 fHSV2×2; √0,15 fLBP; √0,15 fHOG; √0,50 fGabor]")
-    add_formula(doc, "dF = 288 + 1.152 + 160 + 1.764 + 512 = 3.876")
+    add_formula(doc, "F = [√0,20 fHSV; √0,15 fHSV2×2; √0,10 fLBP; √0,25 fHOG; √0,30 fGabor]")
+    add_formula(doc, "dF = 288 + 1.152 + 160 + 3.528 + 2.048 = 7.176")
     add_body(
         doc,
         "Vì từng fi có norm bằng 1 và tổng trọng số bằng 1, norm của F cũng bằng 1 trong trường hợp mọi nhóm hợp lệ. Mã nguồn kiểm tra kích thước, tính hữu hạn và giá trị không âm trước khi cho vector tham gia tìm kiếm.",
@@ -409,13 +409,13 @@ def build() -> None:
     add_heading(doc, "PCA và cách xếp hạng", 1)
     add_body(
         doc,
-        "Chỉ mục cục bộ fit PCA trực tiếp trên các vector 3.876 chiều. Để tránh phân rã ma trận rất rộng, mã nguồn tính ma trận Gram theo số ảnh, phân rã trị riêng rồi dựng các trục thành phần chính. Số chiều tối đa là 128, đồng thời không vượt quá số ảnh trừ một và số trị riêng có phương sai đáng kể. Lần chạy minh họa đạt đủ 128 chiều.",
+        "Chỉ mục cục bộ fit PCA trực tiếp trên các vector 7.176 chiều. Để tránh phân rã ma trận rất rộng, mã nguồn tính ma trận Gram theo số ảnh, phân rã trị riêng rồi dựng các trục thành phần chính. Số chiều tối đa là 128, đồng thời không vượt quá số ảnh trừ một và số trị riêng có phương sai đáng kể.",
     )
     add_body(
         doc,
-        "Điểm xếp hạng chính không lấy trực tiếp từ PCA. Với cosine, hệ thống tính độ tương đồng riêng cho từng nhóm đã chuẩn hóa L2 rồi cộng theo trọng số 0,05, 0,15, 0,15, 0,15 và 0,50. Với khoảng cách Euclid, mỗi khoảng cách thành phần d được đổi thành 1/(1+d) trước khi cộng trọng số. PCA cung cấp pca_similarity và được dùng làm khóa phụ khi các điểm tổng hợp bằng nhau.",
+        "Điểm xếp hạng chính không lấy trực tiếp từ PCA. Với cosine, hệ thống tính độ tương đồng riêng cho từng nhóm đã chuẩn hóa L2 rồi cộng theo trọng số 0,20, 0,15, 0,10, 0,25 và 0,30. Với khoảng cách Euclid, mỗi khoảng cách thành phần d được đổi thành 1/(1+d) trước khi cộng trọng số. PCA cung cấp pca_similarity và được dùng làm khóa phụ khi các điểm tổng hợp bằng nhau.",
     )
-    add_formula(doc, "score = 0,05 sHSV + 0,15 sHSV2×2 + 0,15 sLBP + 0,15 sHOG + 0,50 sGabor")
+    add_formula(doc, "score = 0,20 sHSV + 0,15 sHSV2×2 + 0,10 sLBP + 0,25 sHOG + 0,30 sGabor")
 
     add_heading(doc, "Metadata đường dẫn đầu vào", 1)
     add_body(
@@ -448,7 +448,7 @@ def build() -> None:
         doc,
         [
             "Ảnh truy vấn xuất hiện ở hạng 1 với điểm 1,000000 cho cả năm thành phần, phù hợp với kiểm thử self query của chỉ mục.",
-            "Các kết quả tiếp theo được xếp theo tổng có trọng số của năm nhóm; Gabor đóng góp lớn nhất với trọng số 0,50, còn tổng hai đặc trưng HSV đóng góp 0,20.",
+            "Các kết quả tiếp theo được xếp theo tổng có trọng số của năm nhóm; tổng hai đặc trưng HSV đóng góp 0,35, Gabor đóng góp 0,30 và HOG đóng góp 0,25.",
             "Điểm Gabor cao thể hiện phân bố năng lượng texture tương tự, nhưng không bảo đảm hai ảnh có cùng loại đốm hoặc cùng nhãn động vật. Đây là giới hạn cần lưu ý khi diễn giải kết quả gần nhau giữa báo tuyết và sói.",
             "PCA similarity chỉ được dùng làm khóa phụ khi điểm tổng hợp bằng nhau; thứ tự chính vẫn do tổng điểm năm nhóm quyết định.",
         ],
@@ -457,13 +457,13 @@ def build() -> None:
     add_heading(doc, "Đảm bảo tính nhất quán", 1)
     add_body(
         doc,
-        "Mã nguồn cố định thứ tự ghép là hsv_global, hsv_spatial, lbp_spatial, hog, gabor_spatial và lưu fingerprint của cấu hình. Bộ kiểm thử xác nhận đúng năm kích thước, vector kết hợp 3.876 chiều có norm xấp xỉ 1, Gabor hữu hạn và chuẩn hóa đúng, biểu đồ đọc đúng vector L2, dữ liệu NaN hoặc Infinity bị từ chối, truy vấn chính nó đứng hạng đầu, và file tạm Gradio được sao chép sang đường dẫn ổn định. Khi cập nhật báo cáo, 27 trên 27 kiểm thử đều đạt.",
+        "Mã nguồn cố định thứ tự ghép là hsv_global, hsv_spatial, lbp_spatial, hog, gabor_spatial và lưu fingerprint của cấu hình. Bộ kiểm thử xác nhận đúng năm kích thước, vector kết hợp 7.176 chiều có norm xấp xỉ 1, hai nửa HOG tuân theo tỷ trọng nội bộ, Gabor 8×8 hữu hạn và chuẩn hóa đúng, biểu đồ đọc đúng vector L2, dữ liệu NaN hoặc Infinity bị từ chối và truy vấn chính nó đứng hạng đầu.",
     )
 
     add_heading(doc, "Kết luận", 1)
     add_body(
         doc,
-        "Pipeline tìm kiếm của Animal Image Search kết hợp màu sắc, bố cục màu, vi cấu trúc, hình dạng và texture đa tỉ lệ trong một biểu diễn 3.876 chiều. Thiết kế dùng alpha mask để hạn chế nền, L2 để đưa các nhóm về cùng thang đo và trọng số 0,50 để ưu tiên Gabor. PCA 128 chiều hỗ trợ biểu diễn chỉ mục và khóa phụ, còn điểm xếp hạng cuối vẫn giữ khả năng giải thích qua năm điểm thành phần. Gabor cải thiện mô tả hoa văn nhưng không thay thế đặc trưng blob chuyên biệt hoặc bước phân loại theo nhãn.",
+        "Pipeline tìm kiếm của Animal Image Search kết hợp màu sắc, bố cục màu, vi cấu trúc, cấu trúc bên trong, silhouette và texture đa tỉ lệ trong một biểu diễn 7.176 chiều. Thiết kế dùng alpha mask để hạn chế nền và tạo nửa HOG hình dạng, còn lưới Gabor 8×8 giữ vị trí kết cấu chi tiết hơn. Chuẩn hóa L2 đưa các nhóm về cùng thang đo. PCA 128 chiều hỗ trợ biểu diễn chỉ mục và khóa phụ, trong khi điểm xếp hạng cuối vẫn giữ khả năng giải thích qua năm điểm thành phần.",
     )
 
     doc.core_properties.title = "Trích xuất đặc trưng và tìm kiếm ảnh trong Animal Image Search"

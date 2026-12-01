@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import json
 import logging
 from pathlib import Path
 from threading import Lock
@@ -9,7 +10,12 @@ from uuid import uuid4
 import gradio as gr
 
 from app.config import Settings
-from app.search import ImageSearchService, build_all_feature_charts, build_feature_chart
+from app.search import (
+    FEATURE_DIMS,
+    ImageSearchService,
+    build_all_feature_charts,
+    build_feature_chart,
+)
 from app.services import AnimalDetector, BackgroundRemover, ImageProcessor, ProcessingError
 from app.utils.validation import ImageValidationError, load_validated_image
 
@@ -49,7 +55,7 @@ def get_processor(settings: Settings | None = None) -> ImageProcessor:
 
 @lru_cache(maxsize=1)
 def get_search_service() -> ImageSearchService:
-    return ImageSearchService(Path(__file__).resolve().parents[1] / "public")
+    return ImageSearchService(Path(__file__).resolve().parents[1] / "public", backend='postgres')
 
 
 def _session_id(request: gr.Request | None) -> str:
@@ -106,12 +112,15 @@ def _analyze(
         if progress is not None:
             progress(0.05, desc="Đang tách nền và chuẩn hóa ảnh…")
         output = get_search_service().search(
-            image_path, get_processor(settings), metric=metric, top_k=int(top_k)
+            image_path, settings=settings, processor_factory=lambda: get_processor(settings),
+            metric=metric, top_k=int(top_k),
+            progress=progress,
         )
         _ensure_current(request_token, request)
         if progress is not None:
             progress(0.9, desc="Đang chuẩn bị dữ liệu biểu đồ…")
         charts = build_all_feature_charts(output.feature_result, hog_start=int(hog_start))
+        search_details = json.loads(output.details_json)
     except (OSError, RuntimeError, ValueError, ProcessingError) as exc:
         message = exc.message if isinstance(exc, ProcessingError) else str(exc)
         raise gr.Error(f"Không thể xử lý ảnh: {message}") from exc
@@ -132,7 +141,8 @@ def _analyze(
         charts["gabor_spatial"].summary_markdown,
         output.feature_result,
         gr.Slider(maximum=max(0, charts["hog"].dimension - 1), value=0),
-        f"Hoàn tất · tiền xử lý: **{output.preprocessing}** · {len(output.gallery)} kết quả tương đồng.",
+        f"Đã so sánh với **{search_details['index']['images']} ảnh** · "
+        f"Top **{len(output.gallery)}** ảnh có độ tương đồng cao nhất, xếp từ cao xuống thấp.",
     )
 
 
@@ -164,7 +174,15 @@ def build_ui(output_directory: str | Path | None = None, settings: Settings | No
         )
 
     def image_changed_from_ui(image: str | None, request: gr.Request):
-        return _on_image_change(image, resolved_settings, request)
+        return (*_on_image_change(image, resolved_settings, request), gr.Button(interactive=not bool(image)))
+
+    def analyze_uploaded_image(
+        image: str | None, chosen_metric: str, count: int, token: str,
+        start: int, request: gr.Request, progress=gr.Progress(),
+    ):
+        if not image:
+            return tuple(gr.skip() for _ in range(16))
+        return analyze_from_ui(image, chosen_metric, count, token, start, request, progress)
 
     with gr.Blocks(title="Animal Image Search") as demo:
         request_token = gr.State("")
@@ -180,6 +198,7 @@ def build_ui(output_directory: str | Path | None = None, settings: Settings | No
                     gr.Markdown("<span class='eyebrow'>Ảnh truy vấn</span>")
                     image_input = gr.Image(
                         type="filepath", label="Kéo thả hoặc chọn ảnh",
+                        image_mode="RGBA", format="png",
                         sources=["upload", "clipboard"], height=330,
                     )
                     extract_button = gr.Button(
@@ -206,7 +225,7 @@ def build_ui(output_directory: str | Path | None = None, settings: Settings | No
                                 image_mode="RGBA", height=300, interactive=False,
                             )
                             gallery = gr.Gallery(
-                                label="Ảnh tương đồng", columns=3, object_fit="contain", height="auto"
+                                label="Top ảnh tương đồng · điểm cao nhất trước", columns=3, object_fit="contain", height="auto"
                             )
                             details_json = gr.Code(label="Metadata tìm kiếm", language="json", interactive=False)
 
@@ -236,18 +255,19 @@ def build_ui(output_directory: str | Path | None = None, settings: Settings | No
                             with gr.Column(elem_classes="chart-card"):
                                 hog_meta = gr.Markdown()
                                 hog_start = gr.Slider(
-                                    0, 1763, value=0, step=1,
+                                    0, FEATURE_DIMS["hog"] - 1, value=0, step=1,
                                     label="Bắt đầu đoạn HOG (hiển thị tối đa 256 phần tử)",
                                 )
                                 hog_plot = gr.LinePlot(
-                                    x="Chỉ số", y="Giá trị", title="HOG", x_title="Chỉ số phần tử",
+                                    x="Chỉ số", y="Giá trị", color="Nguồn HOG",
+                                    title="HOG · ảnh xám + alpha mask", x_title="Chỉ số phần tử",
                                     y_title="Giá trị L2", tooltip="all", height=330,
                                 )
                             with gr.Column(elem_classes="chart-card"):
                                 gabor_meta = gr.Markdown()
                                 gabor_plot = gr.LinePlot(
                                     x="Chỉ số", y="Giá trị", color="Vùng",
-                                    title="Gabor Texture · lưới 4×4",
+                                    title="Gabor Texture · lưới 8×8",
                                     x_title="Chỉ số vector ghép", y_title="Giá trị L2",
                                     tooltip="all", height=330,
                                 )
@@ -258,13 +278,21 @@ def build_ui(output_directory: str | Path | None = None, settings: Settings | No
             gabor_plot, gabor_meta, feature_state, hog_start, status,
         ]
         extract_event = extract_button.click(
+            lambda: gr.Button(interactive=False), outputs=extract_button,
+            queue=False, api_name=False,
+        ).then(
             analyze_from_ui,
             inputs=[image_input, metric, top_k, request_token, hog_start], outputs=analysis_outputs,
             trigger_mode="once", concurrency_limit=1, show_progress="full", api_name="extract_and_search",
+            concurrency_id='image_search',
+        )
+        extract_event.then(
+            lambda: gr.Button(interactive=True), outputs=extract_button,
+            queue=False, api_name=False,
         )
         image_input.change(
             image_changed_from_ui,
-            inputs=image_input, outputs=[request_token, output_panel, status], queue=False,
+            inputs=image_input, outputs=[request_token, output_panel, status, extract_button], queue=False,
             cancels=[extract_event], api_name=False,
         ).then(
             _empty_outputs,
@@ -274,6 +302,15 @@ def build_ui(output_directory: str | Path | None = None, settings: Settings | No
                 gabor_plot, gabor_meta, feature_state,
             ],
             queue=False,
+        ).then(
+            analyze_uploaded_image,
+            inputs=[image_input, metric, top_k, request_token, hog_start],
+            outputs=analysis_outputs,
+            concurrency_limit=1, concurrency_id='image_search',
+            show_progress='full', api_name=False,
+        ).then(
+            lambda: gr.Button(interactive=True), outputs=extract_button,
+            queue=False, api_name=False,
         )
         hog_start.change(
             _update_hog, inputs=[feature_state, hog_start], outputs=[hog_plot, hog_meta],
@@ -282,8 +319,8 @@ def build_ui(output_directory: str | Path | None = None, settings: Settings | No
     return demo
 
 
-def launch(output_directory: str | Path | None = None, settings: Settings | None = None) -> None:
+def launch(output_directory: str | Path | None = None, settings: Settings | None = None, *, inbrowser: bool = True) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     build_ui(output_directory=output_directory, settings=settings).launch(
-        inbrowser=True, css=APP_CSS
+        inbrowser=inbrowser, css=APP_CSS
     )

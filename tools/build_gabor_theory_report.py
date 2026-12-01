@@ -290,15 +290,15 @@ def reference(number, text, url=None):
 figures()
 p("BÁO CÁO LÝ THUYẾT GABOR", "Title")
 p("Trích xuất đặc trưng kết cấu và tìm kiếm ảnh động vật", "Subtitle")
-p("Bộ lọc Gabor mô tả biến thiên độ sáng theo hướng và tần số không gian trong một vùng ảnh. Trong hệ thống tìm kiếm ảnh động vật, đặc trưng này được dùng để biểu diễn hoa văn và cấu trúc lông. Dự án xây dựng vector Gabor 512 chiều từ ảnh xám 128 × 128, kết hợp với HSV, LBP và HOG để xếp hạng ảnh tương đồng. [R1–R4]")
+p("Bộ lọc Gabor mô tả biến thiên độ sáng theo hướng và tần số không gian trong một vùng ảnh. Trong hệ thống tìm kiếm ảnh động vật, đặc trưng này được dùng để biểu diễn hoa văn và cấu trúc lông. Dự án xây dựng vector Gabor 2.048 chiều từ ảnh xám 128 × 128, kết hợp với HSV, LBP và HOG để xếp hạng ảnh tương đồng. [R1–R4]")
 h("1 Khái niệm và vai trò của Gabor")
 p("Kết cấu ảnh, hay texture, thể hiện cách các mẫu sáng tối phân bố và lặp lại trên bề mặt. Những đường sọc, đốm hoặc vân lông có thể khác nhau về độ mịn, khoảng cách và hướng. Gabor kết hợp một sóng điều hòa với cửa sổ Gaussian: sóng chọn kiểu biến thiên cần quan sát, còn Gaussian giới hạn vùng ảnh tham gia phân tích. [1, 2]")
 p("Một bộ lọc chỉ khảo sát một miền hướng và tần số nhất định. Khi thay đổi bước sóng và góc quay, ta có ngân hàng bộ lọc Gabor. Mỗi kênh tạo một ảnh đáp ứng, từ đó rút các thống kê gọn hơn để so sánh ảnh. Ví dụ chính thức của scikit-image dùng mean và variance của đáp ứng làm đặc trưng phân loại kết cấu. [3]")
 h("Phạm vi ứng dụng trong dự án", 2)
-p("Mã nguồn dùng Gabor thực, được tạo bằng OpenCV, để bổ sung thông tin kết cấu cho ảnh đã có mặt nạ alpha. Ảnh đầu vào của bộ tiền xử lý là RGBA 512 × 512; nhánh Gabor làm việc trên bản xám 128 × 128. Kết quả không phải nhãn loài mà là vector số mô tả các đáp ứng lọc trong 16 vùng không gian. [R1, R2]")
+p("Mã nguồn dùng Gabor thực, được tạo bằng OpenCV, để bổ sung thông tin kết cấu cho ảnh đã có mặt nạ alpha. Ảnh đầu vào của bộ tiền xử lý là RGBA 512 × 512; nhánh Gabor làm việc trên bản xám 128 × 128. Kết quả không phải nhãn loài mà là vector số mô tả các đáp ứng lọc trong 64 vùng không gian. [R1, R2]")
 p("Báo cáo trình bày mô hình toán học, ý nghĩa tham số, quy trình tạo vector và cách tính độ tương đồng, đồng thời phân biệt các tính chất lý thuyết với lựa chọn cài đặt cụ thể trong dự án.")
 h("Nội dung chính", 2)
-contents = p("2 Mô hình toán học và các tham số\n3 Ngân hàng Gabor trong dự án\n4 Tiền xử lý và bảo vệ vùng kết cấu\n5 Xây dựng vector đặc trưng 512 chiều\n6 Kết hợp đặc trưng và tìm kiếm ảnh\n7 Giới hạn và cách đánh giá\n8 Tài liệu tham khảo")
+contents = p("2 Mô hình toán học và các tham số\n3 Ngân hàng Gabor trong dự án\n4 Tiền xử lý và bảo vệ vùng kết cấu\n5 Xây dựng vector đặc trưng 2.048 chiều\n6 Kết hợp đặc trưng và tìm kiếm ảnh\n7 Giới hạn và cách đánh giá\n8 Tài liệu tham khảo")
 contents.alignment = WD_ALIGN_PARAGRAPH.LEFT
 
 page("2 Mô hình toán học và các tham số")
@@ -338,36 +338,36 @@ p("Chỉ số s biểu thị bước sóng và t biểu thị hướng. Toàn �
 p("OpenCV filter2D thực hiện tương quan, không lật kernel như tích chập. Với pha 0 và kernel đối xứng tâm đang dùng, hai phép cho kết quả tương đương về toán học, bỏ qua sai số số học. Khi thay đổi kernel hoặc pha, cần kiểm tra lại quy ước này. [1, R1]")
 picture("orientation_demo.png", 14.5, "Hình 2  Minh họa vân tổng hợp chu kỳ 8 pixel bằng kernel của repo. Các ảnh dùng cùng thang xám. Hình minh họa nguyên lý, không phải đánh giá kho ảnh.")
 
-page("5 Xây dựng vector đặc trưng 512 chiều")
+page("5 Xây dựng vector đặc trưng 2.048 chiều")
 h("5 1 Thống kê theo vùng", 2)
-p("Ảnh xám 128 × 128 được chia thành 4 hàng và 4 cột, tạo 16 ô kích thước 32 × 32. Trong mỗi ô và mỗi kênh Gabor, chương trình chọn pixel có tâm hợp lệ sau co mặt nạ, rồi tính mean và độ lệch chuẩn tổng thể. [R1]")
+p("Ảnh xám 128 × 128 được chia thành 8 hàng và 8 cột, tạo 64 ô kích thước 16 × 16. Trong mỗi ô và mỗi kênh Gabor, chương trình chọn pixel có tâm hợp lệ sau co mặt nạ, rồi tính mean và độ lệch chuẩn tổng thể. [R1]")
 eq([sub("μ", "r,s,t"), " = ", frac("1", sub("N", "r")), " ∑ ", sub("A", "s,t"), "(x,y)"], 6)
 eq([sub("σ", "r,s,t"), " = ", root([frac("1", sub("N", "r")), " ∑ ", sup(["(", sub("A", "s,t"), "(x,y) − ", sub("μ", "r,s,t"), ")"], "2")])], 7)
 p("Trong (6) và (7), tổng lấy trên các tâm hợp lệ thuộc ô r, Nᵣ là số tâm đó. Hàm numpy.std mặc định ddof = 0 nên mẫu số là Nᵣ. Mean biểu thị mức đáp ứng trung bình, còn độ lệch chuẩn biểu thị mức phân tán trong vùng. Ô không có tâm hợp lệ nhận cặp (0, 0) cho mọi kênh và được ghi trong empty_regions. [R1]")
 h("5 2 Thứ tự ghép và số chiều", 2)
-p("Thứ tự ghép cố định là hàng ô, cột ô, bước sóng tăng dần, hướng tăng dần, rồi mean và std. Một ô có 16 kênh × 2 thống kê = 32 giá trị; cả ảnh có 16 ô × 32 = 512 giá trị. Hai ảnh chỉ so sánh được khi dùng cùng cấu hình, quy trình tiền xử lý và thứ tự ghép. [R1, R2]")
-eq([sub("d", "Gabor"), " = 4 × 4 × 4 × 4 × 2 = 512"], 8)
-p("Các vị trí 0 và 1 lần lượt là mean và std của ô trên cùng bên trái, λ = 4 và θ = 0°. Vị trí 2 và 3 thuộc cùng ô, λ = 4 và θ = 45°. Sau 32 giá trị của một ô, vector chuyển sang ô bên phải. Với r và c bắt đầu từ 0, kênh q = 4s + t, chỉ số mean là 32(4r + c) + 2q; chỉ số std lớn hơn 1. [R1]")
+p("Thứ tự ghép cố định là hàng ô, cột ô, bước sóng tăng dần, hướng tăng dần, rồi mean và std. Một ô có 16 kênh × 2 thống kê = 32 giá trị; cả ảnh có 64 ô × 32 = 2.048 giá trị. Hai ảnh chỉ so sánh được khi dùng cùng cấu hình, quy trình tiền xử lý và thứ tự ghép. [R1, R2]")
+eq([sub("d", "Gabor"), " = 8 × 8 × 4 × 4 × 2 = 2.048"], 8)
+p("Các vị trí 0 và 1 lần lượt là mean và std của ô trên cùng bên trái, λ = 4 và θ = 0°. Vị trí 2 và 3 thuộc cùng ô, λ = 4 và θ = 45°. Sau 32 giá trị của một ô, vector chuyển sang ô bên phải. Với r và c bắt đầu từ 0, kênh q = 4s + t, chỉ số mean là 32(8r + c) + 2q; chỉ số std lớn hơn 1. [R1]")
 h("5 3 Chuẩn hóa L2", 2)
 eq([sub("f̂", "Gabor"), " = ", frac(sub("f", "Gabor"), "‖fGabor‖₂"), "     khi ‖fGabor‖₂ > ε"], 9)
-p("Hàm _finalize kiểm tra vector đủ 512 chiều, hữu hạn và không âm. Nếu norm lớn hơn ε, vector được chia cho norm; ngược lại nhận vector 0 và valid = False. Chuẩn hóa giảm ảnh hưởng của một hệ số nhân chung lên toàn vector, nhưng không bảo đảm bất biến trước bóng đổ, bão hòa sáng hoặc thay đổi mặt nạ. [R1]")
+p("Hàm _finalize kiểm tra vector đủ 2.048 chiều, hữu hạn và không âm. Nếu norm lớn hơn ε, vector được chia cho norm; ngược lại nhận vector 0 và valid = False. Chuẩn hóa giảm ảnh hưởng của một hệ số nhân chung lên toàn vector, nhưng không bảo đảm bất biến trước bóng đổ, bão hòa sáng hoặc thay đổi mặt nạ. [R1]")
 p("Lưới giúp giữ thông tin vị trí tương đối của kết cấu. Đổi lại, sự dịch chuyển hoặc thay đổi tư thế có thể đưa cùng hoa văn sang ô khác, làm vector thay đổi. Đây là đặc điểm của cách thống kê không gian hiện tại, cần cân nhắc khi diễn giải kết quả. [R1]")
 
 page("6 Kết hợp đặc trưng và tìm kiếm ảnh")
-p("Gabor là một trong năm nhóm đặc trưng của pipeline. Mỗi nhóm được chuẩn hóa L2 riêng, sau đó nhân căn bậc hai trọng số và ghép thành vector chung. Cấu hình hiện tại ưu tiên Gabor với trọng số 0,50; đây là lựa chọn của dự án, không phải hệ số suy ra từ lý thuyết Gabor. [R2, R3]")
+p("Gabor là một trong năm nhóm đặc trưng của pipeline. Mỗi nhóm được chuẩn hóa L2 riêng, sau đó nhân căn bậc hai trọng số và ghép thành vector chung. Cấu hình hiện tại đặt trọng số Gabor bằng 0,30; đây là lựa chọn của dự án, không phải hệ số suy ra từ lý thuyết Gabor. [R2, R3]")
 table(["Nhóm đặc trưng", "Số chiều", "Trọng số"], [
-    ["HSV toàn cục", 288, "0,05"], ["HSV lưới 2 × 2", 1152, "0,15"],
-    ["LBP lưới 4 × 4", 160, "0,15"], ["HOG", 1764, "0,15"],
-    ["Gabor lưới 4 × 4", 512, "0,50"], ["Tổng", 3876, "1,00"],
+    ["HSV toàn cục", 288, "0,20"], ["HSV lưới 2 × 2", 1152, "0,15"],
+    ["LBP lưới 4 × 4", 160, "0,10"], ["HOG gray + mask", 3528, "0,25"],
+    ["Gabor lưới 8 × 8", 2048, "0,30"], ["Tổng", 7176, "1,00"],
 ], [10.0, 3.35, 3.35])
 eq(["F = [", root(sub("w", "1")), sub("f̂", "1"), "; … ; ", root(sub("w", "5")), sub("f̂", "5"), "]"], 10)
 p("Khi các nhóm hợp lệ và tổng trọng số bằng 1, vector F có norm xấp xỉ 1. Tích vô hướng hai vector F bằng tổng có trọng số của năm tích vô hướng thành phần. Pipeline chỉ tạo F khi cả năm nhóm hợp lệ. [R3]")
 h("6 1 Độ tương đồng thành phần", 2)
 eq([sub("s", "cos"), "(q,d) = ", sub("f̂", "q"), " · ", sub("f̂", "d")], 11)
 p("Ở chế độ cosine, chỉ mục tính tích vô hướng giữa các vector thành phần đã chuẩn hóa rồi chặn kết quả trong [0, 1]. Với Gabor, các thành phần không âm nên độ tương đồng này không âm về lý thuyết. Ở chế độ Euclidean, chương trình tính khoảng cách L2 rồi đổi thành điểm 1/(1 + d). [R4]")
-eq(["S(q,d) = 0,05", sub("s", "HSV"), " + 0,15", sub("s", "HSV2×2"), " + 0,15", sub("s", "LBP"), " + 0,15", sub("s", "HOG"), " + 0,50", sub("s", "Gabor")], 12)
+eq(["S(q,d) = 0,20", sub("s", "HSV"), " + 0,15", sub("s", "HSV2×2"), " + 0,10", sub("s", "LBP"), " + 0,25", sub("s", "HOG"), " + 0,30", sub("s", "Gabor")], 12)
 h("6 2 Vai trò của PCA", 2)
-p("Chỉ mục fit PCA trên vector ghép 3.876 chiều và giữ tối đa 128 thành phần, đồng thời không vượt số ảnh trừ một hoặc hạng số có ý nghĩa của dữ liệu. Mã tính tổng điểm năm nhóm cho tất cả ảnh và dùng tổng điểm làm khóa xếp hạng chính. Điểm PCA chỉ là khóa phụ khi tổng điểm bằng nhau; mã hiện tại không truy hồi ứng viên bằng PCA trước rồi mới rerank. [R4]")
+p("Chỉ mục fit PCA trên vector ghép 7.176 chiều và giữ tối đa 128 thành phần, đồng thời không vượt số ảnh trừ một hoặc hạng số có ý nghĩa của dữ liệu. Mã tính tổng điểm năm nhóm cho tất cả ảnh và dùng tổng điểm làm khóa xếp hạng chính. Điểm PCA chỉ là khóa phụ khi tổng điểm bằng nhau; mã hiện tại không truy hồi ứng viên bằng PCA trước rồi mới rerank. [R4]")
 p("Điểm Gabor cao cho biết các thống kê đáp ứng gần nhau. Nó không phải xác suất cùng loài, không trực tiếp đếm đốm và không đủ để kết luận hai ảnh có cùng hình dạng hoa văn. [R1, R4]")
 
 page("7 Giới hạn và cách đánh giá")
@@ -376,12 +376,12 @@ p("Bộ lọc đa hướng không tự tạo ra bất biến quay. Khi ảnh qua
 p("Bước sóng cố định chỉ có ý nghĩa trên ảnh đã chuẩn bị. Nếu đối tượng chiếm tỉ lệ khác nhau trên canvas hoặc ảnh bị mờ khi thu nhỏ, cấu trúc lông quan sát được có thể khác. Kernel 21 × 21 còn cắt mạnh các thang lớn; mở rộng cửa sổ để giữ bao Gaussian sẽ đồng thời làm vùng mặt nạ hợp lệ sau co nhỏ đi. Hai lựa chọn cần được đánh giá cùng nhau. [R1, R2]")
 p("Mean và std chỉ tóm tắt hai thống kê của độ lớn đáp ứng. Những bề mặt khác nhau vẫn có thể tạo giá trị gần nhau; các quan hệ vị trí chi tiết trong từng ô bị mất. Chất lượng tách nền, diện tích foreground và số ô rỗng cũng ảnh hưởng vector. Khi dùng nhánh co 3 × 3 dự phòng, biên đối tượng có thể quay lại đóng góp đáng kể. [R1]")
 h("7 2 Đánh giá phù hợp với bài toán", 2)
-p("Các kiểm tra về số chiều, giá trị hữu hạn và norm L2 xác nhận tính hợp lệ kỹ thuật của bộ trích xuất. Chúng không đo chất lượng truy hồi hay chứng minh trọng số 0,50 tối ưu. Để đánh giá, cần xác định rõ ảnh liên quan là cùng loài hay cùng hoa văn, rồi dùng một tập truy vấn có nhãn. [R2, R5]")
+p("Các kiểm tra về số chiều, giá trị hữu hạn và norm L2 xác nhận tính hợp lệ kỹ thuật của bộ trích xuất. Chúng không đo chất lượng truy hồi hay chứng minh trọng số 0,30 tối ưu. Để đánh giá, cần xác định rõ ảnh liên quan là cùng loài hay cùng hoa văn, rồi dùng một tập truy vấn có nhãn. [R2, R5]")
 eq(["Precision@K = ", frac("Số ảnh liên quan trong K kết quả đầu", "K")], 13)
 p("Nên so sánh ít nhất ba cấu hình: chỉ Gabor, kết hợp không có Gabor và kết hợp đầy đủ. Với mỗi cấu hình, báo cáo Precision@K, thời gian trích xuất, thời gian tìm kiếm và tỉ lệ vector không hợp lệ. Khi thay đổi trọng số hoặc kernel, chọn tham số trên tập kiểm định rồi đánh giá trên tập kiểm thử độc lập. Loại chính ảnh truy vấn và các bản sao gần trùng khỏi tập ứng viên để tránh làm điểm số quá thuận lợi.")
 p("Thử nghiệm bổ sung có thể thay đổi góc quay, tỉ lệ đối tượng, độ sáng và chất lượng mặt nạ để xác định nguyên nhân sai lệch. Các phép thử này là đề xuất đánh giá, chưa phải kết quả thực nghiệm của báo cáo.")
 h("Kết luận", 2)
-p("Thiết kế hiện tại biểu diễn kết cấu bằng 16 kênh Gabor thực, thống kê mean và std trên lưới 4 × 4 rồi chuẩn hóa thành vector 512 chiều. Cách biểu diễn có thể giải thích theo hướng, bước sóng và vùng ảnh; hiệu quả nhận biết hoa văn cần được xác nhận bằng đánh giá truy hồi có nhãn, đặc biệt khi Gabor chiếm một nửa tổng điểm. [R1–R4]")
+p("Thiết kế hiện tại biểu diễn kết cấu bằng 16 kênh Gabor thực, thống kê mean và std trên lưới 8 × 8 rồi chuẩn hóa thành vector 2.048 chiều. Cách biểu diễn giữ vị trí kết cấu chi tiết hơn nhưng nhạy hơn với dịch chuyển khuôn mặt; hiệu quả nhận biết hoa văn cần được xác nhận bằng đánh giá truy hồi có nhãn. [R1–R4]")
 
 page("8 Tài liệu tham khảo")
 p("Các tài liệu trực tuyến dưới đây có nội dung đọc miễn phí. Thông tin về cách triển khai được đối chiếu trực tiếp với các tệp mã nguồn liệt kê ở cuối mục. Ngày truy cập tài liệu: 21 tháng 10 năm 2026.")
@@ -402,10 +402,10 @@ h("Đối chiếu các công thức với mã nguồn", 2)
 p("Công thức (1) đến (3) mô tả mô hình bộ lọc và phân biệt dạng thực với dạng phức. Công thức (4) đến (12) diễn giải các phép tính đang có trong repo. Công thức (13) là chỉ số đề xuất cho đánh giá truy hồi; báo cáo không công bố độ chính xác hoặc tốc độ chưa đo được.")
 
 doc.core_properties.title = "Lý thuyết Gabor trong trích xuất đặc trưng và tìm kiếm ảnh động vật"
-doc.core_properties.subject = "Bộ lọc Gabor đa tỉ lệ đa hướng và vector không gian 512 chiều"
+doc.core_properties.subject = "Bộ lọc Gabor đa tỉ lệ đa hướng và vector không gian 2048 chiều"
 doc.core_properties.author = ""
-doc.core_properties.keywords = "Gabor, texture, CBIR, OpenCV, 512 chiều"
+doc.core_properties.keywords = "Gabor, texture, CBIR, OpenCV, 2048 chiều"
 doc.save(OUT)
-assert CFG.gabor_rows * CFG.gabor_cols * len(CFG.gabor_wavelengths) * CFG.gabor_orientations * 2 == 512
+assert CFG.gabor_rows * CFG.gabor_cols * len(CFG.gabor_wavelengths) * CFG.gabor_orientations * 2 == 2048
 print(OUT)
 print(f"Paragraphs: {len(doc.paragraphs)}; tables: {len(doc.tables)}; figures: {len(doc.inline_shapes)}")
