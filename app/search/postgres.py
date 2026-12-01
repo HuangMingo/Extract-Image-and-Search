@@ -16,7 +16,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 def connect_database():
     path = PROJECT_ROOT / '.env'
-    params = {'host': 'localhost', 'port': 5432, 'dbname': 'BTL_HCSDLĐPT', 'user': 'postgres'}
+    params = {'host': 'localhost', 'port': 5432, 'dbname': 'BTL', 'user': 'postgres'}
     # Preserve literal '$' characters in passwords; process env takes precedence.
     values = dotenv_values(path, encoding='utf-8', interpolate=False) if path.is_file() else {}
     for key in ('host', 'port', 'dbname', 'user', 'password'):

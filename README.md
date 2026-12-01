@@ -137,7 +137,7 @@ run.py
 
 ### Trích xuất và nạp PostgreSQL
 
-`tools/import_animal_db.py` dùng lại pipeline hiện tại để trích xuất ảnh trong `public`, fit PCA 128 chiều và nạp vào bảng `public.animal` đã tạo. Cài các thư viện trong `requirements.txt`, cấu hình kết nối bằng `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` và `PGPASSWORD` hoặc `pgpass.conf`. Mặc định là `localhost:5432`, database `BTL_HCSDLĐPT`, user `postgres`; không lưu mật khẩu trong mã nguồn.
+`tools/import_animal_db.py` dùng lại pipeline hiện tại để trích xuất ảnh trong `public`, fit PCA 128 chiều và nạp vào bảng `public.animal` đã tạo. Cài các thư viện trong `requirements.txt`, cấu hình kết nối bằng `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` và `PGPASSWORD` hoặc `pgpass.conf`. Mặc định là `localhost:5432`, database `BTL`, user `postgres`; không lưu mật khẩu trong mã nguồn.
 
 ```powershell
 .venv/Scripts/python.exe tools/import_animal_db.py --check
