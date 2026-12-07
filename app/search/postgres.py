@@ -10,6 +10,7 @@ from psycopg import sql
 from dotenv import dotenv_values
 
 from .config import COMBINED_FEATURE_DIM, DEFAULT_CONFIG, FEATURE_ORDER
+from .pca import transform_with_pca
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -60,7 +61,7 @@ class PostgresSearchIndex:
             raise ValueError('Đặc trưng ảnh truy vấn không khớp mô hình PCA.')
         selected = metric if metric in {'cosine', 'euclidean'} else 'cosine'
         limit = max(1, min(int(top_k), 30))
-        pca = (query.combined - self.mean) @ self.components.T
+        pca = transform_with_pca(query.combined, self.mean, self.components)
         if selected == 'cosine' and float(np.linalg.norm(pca)) <= 1e-12:
             raise ValueError('Vector PCA truy vấn có norm bằng 0.')
         params = {'pca': vector_literal(pca), 'model': self.model_id,

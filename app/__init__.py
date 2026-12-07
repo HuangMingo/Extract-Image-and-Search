@@ -1,2 +1,0 @@
-"""Tiger background-removal application."""
-

@@ -20,7 +20,7 @@ from app.search.config import DEFAULT_CONFIG, FEATURE_DIMS, FEATURE_ORDER
 from app.search.index import LocalSearchIndex, SearchItem
 from app.search.pipeline import extract_features
 from app.search.preprocess import prepare_image
-from app.search.service import IMAGE_SUFFIXES, standardize_rgba
+from app.search.service import IMAGE_SUFFIXES, standardize_image
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -69,7 +69,7 @@ def extract_dataset(root, destination):
     for number, path in enumerate(paths, 1):
         try:
             with Image.open(path) as opened:
-                normalized = standardize_rgba(opened)
+                normalized = standardize_image(opened)
             result = extract_features(prepare_image(np.asarray(normalized, dtype=np.uint8)))
             if result.combined is None:
                 raise ValueError('Invalid feature groups: ' + ', '.join(

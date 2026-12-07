@@ -6,6 +6,7 @@ import numpy as np
 
 from .config import COMBINED_FEATURE_DIM, DEFAULT_CONFIG, FEATURE_ORDER
 from .models import FeatureResult
+from .pca import fit_pca, transform_with_pca
 
 
 @dataclass(frozen=True)
@@ -36,30 +37,9 @@ class LocalSearchIndex:
             name: np.asarray(groups[name], dtype=np.float32) for name in FEATURE_ORDER
         }
         self.input_dimension = COMBINED_FEATURE_DIM
-        self.mean = matrix.mean(axis=0, dtype=np.float64).astype(np.float32)
-        centered = matrix - self.mean
-
-        gram = centered @ centered.T
-        eigenvalues, eigenvectors = np.linalg.eigh(gram.astype(np.float64))
-        order = np.argsort(eigenvalues)[::-1]
-        eigenvalues = eigenvalues[order]
-        eigenvectors = eigenvectors[:, order]
-        threshold = max(1e-12, float(eigenvalues[0]) * 1e-10)
-        component_count = min(
-            target_pca_dim,
-            matrix.shape[0] - 1,
-            int(np.count_nonzero(eigenvalues > threshold)),
-        )
-        if component_count < 1:
-            raise ValueError("Không thể fit PCA vì dữ liệu không có phương sai.")
-        selected_values = eigenvalues[:component_count]
-        selected_vectors = eigenvectors[:, :component_count]
-        self.components = (
-            (selected_vectors.T @ centered.astype(np.float64))
-            / np.sqrt(selected_values)[:, None]
-        ).astype(np.float32)
-        self.pca_vectors = (centered @ self.components.T).astype(np.float32)
-        self.pca_dimension = component_count
+        self.mean, self.components = fit_pca(matrix, target_pca_dim=target_pca_dim)
+        self.pca_vectors = transform_with_pca(matrix, self.mean, self.components)
+        self.pca_dimension = self.components.shape[0]
         norms = np.linalg.norm(
             self.pca_vectors.astype(np.float64), axis=1, keepdims=True
         )
@@ -76,7 +56,7 @@ class LocalSearchIndex:
             raise ValueError(
                 f"Vector truy vấn phải có {self.input_dimension} chiều."
             )
-        return ((value - self.mean) @ self.components.T).astype(np.float32)
+        return transform_with_pca(value, self.mean, self.components)
 
     def search(
         self,

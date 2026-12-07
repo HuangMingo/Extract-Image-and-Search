@@ -44,7 +44,7 @@ class SearchOutput:
     preprocessing: str
 
 
-def standardize_rgba(image: Image.Image) -> Image.Image:
+def standardize_image(image: Image.Image) -> Image.Image:
     rgba = ImageOps.exif_transpose(image).convert("RGBA")
     alpha = np.asarray(rgba.getchannel("A"))
     if not np.any(alpha > 0):
@@ -52,6 +52,10 @@ def standardize_rgba(image: Image.Image) -> Image.Image:
     if rgba.size == (512, 512):
         return rgba
     return resize_and_center(rgba, (512, 512), 0.94)
+
+
+# Backward-compatible name for existing callers.
+standardize_rgba = standardize_image
 
 
 class ImageSearchService:
@@ -81,7 +85,7 @@ class ImageSearchService:
         for path in paths:
             try:
                 with Image.open(path) as opened:
-                    normalized = standardize_rgba(opened)
+                    normalized = standardize_image(opened)
                 result = extract_features(
                     prepare_image(np.asarray(normalized, dtype=np.uint8)),
                     metadata={"source": str(path), "label": path.parent.name},
@@ -149,7 +153,7 @@ class ImageSearchService:
         input_ready = time.perf_counter()
         if self._has_useful_alpha(input_file):
             with Image.open(input_file) as opened:
-                query_image = standardize_rgba(opened)
+                query_image = standardize_image(opened)
             preprocessing = "existing_alpha"
         else:
             if processor is None:
@@ -158,7 +162,7 @@ class ImageSearchService:
                 processor = processor_factory()
             detected = processor.detect(input_file)
             removed = processor.process_detection(detected, selected_index=0)
-            query_image = standardize_rgba(removed.output)
+            query_image = standardize_image(removed.output)
             preprocessing = removed.metadata.get("detection_method", "yolo_rembg")
 
         preprocessing_ready = time.perf_counter()

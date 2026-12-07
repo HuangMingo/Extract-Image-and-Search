@@ -44,7 +44,7 @@ Trình duyệt sẽ mở giao diện tại địa chỉ Gradio hiển thị tron
 1. Mở tab **Tìm kiếm ảnh**.
 2. Chọn ảnh truy vấn. PNG đã có alpha sẽ được dùng trực tiếp; JPG hoặc ảnh còn nền được đưa qua YOLO-World và BiRefNet trước khi trích xuất đặc trưng.
 3. Chọn `Cosine similarity` hoặc `Khoảng cách L2`, sau đó chọn số kết quả Top-K.
-4. Nhấn **Tìm ảnh tương đồng**. Lần đầu hệ thống cần khoảng vài giây để lập chỉ mục 129 ảnh trong `public` và fit PCA 128 chiều.
+4. Nhấn **Tìm ảnh tương đồng** để truy vấn kho ảnh. Với backend PostgreSQL, hệ thống dùng mô hình PCA 128 chiều đã lưu khi nạp dữ liệu; với backend local, chỉ mục được xây dựng từ ảnh trong `public` ở lần tìm kiếm đầu tiên.
 5. Xem ảnh đã chuẩn hóa 512×512, lưới kết quả và JSON chứa điểm tổng hợp, điểm PCA cùng bốn điểm thành phần.
 
 Pipeline tìm kiếm dùng HSV toàn mặt 288 chiều, HSV lưới 2×2 có 1.152 chiều, LBP lưới 4×4 có 160 chiều, HOG có 1.764 chiều và Gabor đa tỉ lệ/đa hướng lưới 4×4 có 512 chiều. Vector hợp nhất có 3.876 chiều với trọng số tương ứng 0,05 / 0,15 / 0,15 / 0,15 / 0,50. Báo cáo JSON tìm kiếm có `input_file` là đường dẫn tuyệt đối ổn định của ảnh đầu vào; `report.json` của batch cũng ghi thuộc tính này cho từng ảnh. Nếu ảnh được tải lên từ trình duyệt, ứng dụng lưu bản sao theo mã nội dung trong thư mục `input_files` vì trình duyệt không cung cấp đường dẫn gốc trên máy và bản tạm của Gradio có thể bị xóa. Phiên bản local dùng chỉ mục trong bộ nhớ; PostgreSQL/pgvector là bước triển khai sau.
@@ -153,3 +153,18 @@ Nếu chỉ thay đổi `weights` trong `app/search/config.py`, chạy `.venv/Sc
 Nếu chỉ có phiên đăng nhập pgAdmin, chạy `--export-pgadmin` sau bước trích xuất rồi mở `output/database/load_animal_pgadmin.sql` trong Query Tool của database đích. Script này dùng server-side COPY trên PostgreSQL chạy cùng máy và cấu trúc 12 cột như bảng đã tạo trong pgAdmin; PostgreSQL phải có quyền đọc file CSV.
 
 Giao diện tự tách nền (hoặc dùng alpha có sẵn), trích xuất đặc trưng và truy vấn PostgreSQL sau khi upload ảnh. Nút tìm kiếm cho phép chạy lại sau khi thay đổi Top-K/metric. Điền thông tin kết nối trong `.env` (đã loại khỏi Git), hoặc dùng các biến môi trường `PG*`. Trong PostgreSQL, các điểm cosine/L2 của 5 nhóm đặc trưng được tính bằng pgvector, cộng theo trọng số hiện tại và xếp hạng; khoảng cách PCA dùng để phân định khi điểm bằng nhau. Chỉ các hàng khớp `pca_model_id` và fingerprint cấu hình mới tham gia tìm kiếm. Giao diện không tự trích xuất lại kho ảnh hay fit lại PCA khi truy vấn.
+
+
+## Quy trình trích xuất đặc trưng và nạp vectơ
+
+Các tên hàm tương ứng với sơ đồ quy trình:
+
+1. Đọc ảnh trong `tools/import_animal_db.py::extract_dataset` (số lớp phụ thuộc kho ảnh đầu vào).
+2. `standardize_image` (`app/search/service.py`): chuẩn hóa RGBA 512×512, giữ tỉ lệ và alpha. `prepare_image` tạo các ảnh và mask phục vụ trích xuất.
+3. `extract_feature_groups` (`app/search/pipeline.py`): trích xuất và chuẩn hóa L2 cho 5 nhóm HSV toàn cục, HSV không gian, LBP không gian, HOG và Gabor không gian.
+4. `build_combined_vector` (`app/search/pipeline.py`): nhân mỗi nhóm với căn bậc hai trọng số rồi ghép thành vectơ 7176 chiều. Nhóm không hợp lệ khiến vectơ kết hợp trả về `None`.
+5. `fit_pca` (`app/search/pca.py`): fit trên ma trận vectơ kết hợp của kho ảnh, trả về mean và components. Luồng nạp PostgreSQL yêu cầu đủ 128 thành phần; cần ít nhất 129 ảnh hợp lệ và dữ liệu đủ hạng.
+6. `transform_with_pca` (`app/search/pca.py`): chiếu các vectơ kết hợp bằng mô hình đã fit. Ảnh truy vấn dùng lại đúng mean/components đã lưu.
+7. `tools/import_animal_db.py` lưu mô hình và các vectơ, sau đó nạp vào PostgreSQL + pgvector bằng luồng nhập hiện có.
+
+`extract_features` điều phối bước 3–4 cho cả ảnh kho và ảnh truy vấn. `LocalSearchIndex` gọi bước 5–6 khi xây dựng chỉ mục. Tên cũ `standardize_rgba` tiếp tục được hỗ trợ để tương thích. PCA dùng để phân định các kết quả có điểm tổng bằng nhau; điểm chính vẫn là tổng điểm từng nhóm theo trọng số.
