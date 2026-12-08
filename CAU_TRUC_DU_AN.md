@@ -2,7 +2,7 @@
 
 ## Tổng quan
 
-AnimalCut là ứng dụng phát hiện động vật bằng YOLO-World, cắt vùng chứa đối tượng, tách nền bằng BiRefNet thông qua `rembg`, sau đó xuất ảnh PNG có nền trong suốt.
+AnimalCut tách nền trực tiếp trên toàn ảnh bằng `birefnet-general` thông qua `rembg`, sau đó xuất ảnh PNG có nền trong suốt. Luồng hiện tại đã bỏ YOLO-World, crop theo bounding box và các phụ thuộc Ultralytics/CLIP. Những mô tả YOLO bên dưới thuộc kiến trúc cũ; xem README.md để chạy và đo tốc độ luồng hiện tại.
 
 Luồng xử lý chính:
 

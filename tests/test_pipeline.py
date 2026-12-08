@@ -7,12 +7,11 @@ from pathlib import Path
 import tempfile
 import unittest
 import zipfile
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from PIL import Image, ImageDraw
 
 from app.config import Settings
-from app.services.detector import Detection
 from app.services.image_processor import ImageProcessor, ProcessingError
 from app.utils.image_utils import center_without_resize, expand_bbox, resize_and_center
 from app.utils.input_files import preserve_uploaded_input
@@ -28,14 +27,6 @@ def image_bytes(size=(320, 180), fmt="JPEG") -> bytes:
     return buffer.getvalue()
 
 
-class FakeDetector:
-    def __init__(self, detections):
-        self.detections = detections
-
-    def detect(self, _image):
-        return self.detections
-
-
 class FakeRemover:
     def remove(self, image):
         rgba = image.convert("RGBA")
@@ -49,9 +40,6 @@ class FakeRemover:
 class PipelineTests(unittest.TestCase):
     def setUp(self):
         self.settings = Settings()
-
-    def test_default_prompt_covers_all_requested_animals(self):
-        self.assertEqual(self.settings.allowed_classes, ("animal",))
 
     def test_validation_decodes_real_image_content(self):
         image = load_validated_image(image_bytes(), self.settings)
@@ -95,44 +83,97 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(result.size, (320, 180))
         self.assertEqual(result.getchannel("A").getbbox(), (110, 65, 210, 115))
 
-    def test_full_pipeline_selects_largest_by_default(self):
-        detections = [
-            Detection("tiger", 0.91, (40, 10, 280, 175)),
-            Detection("tiger", 0.95, (10, 10, 50, 50)),
-        ]
-        processor = ImageProcessor(self.settings, FakeDetector(detections), FakeRemover())
-        detected = processor.detect(image_bytes())
-        result = processor.process_detection(detected)
+    def test_full_image_reaches_remover_without_crop(self):
+        remover = Mock(wraps=FakeRemover())
+        processor = ImageProcessor(self.settings, remover)
+        result = processor.process(image_bytes())
+        received = remover.remove.call_args.args[0]
+        self.assertEqual(received.size, (320, 180))
+        self.assertEqual(received.tobytes(), load_validated_image(image_bytes(), self.settings).tobytes())
         self.assertEqual(result.output.size, (320, 180))
         self.assertEqual(result.output.mode, "RGBA")
-        self.assertFalse(result.metadata["resized"])
-        self.assertEqual(result.metadata["detection_method"], "yolo")
-        self.assertEqual(result.metadata["class_name"], "tiger")
-        self.assertEqual(result.metadata["bbox"], [40, 10, 280, 175])
+        self.assertEqual(result.output.getpixel((0, 0))[3], 0)
+        self.assertEqual(result.metadata["preprocessing"], "birefnet_full_image")
+        self.assertEqual(result.metadata["background_model"], "birefnet-general")
+        self.assertGreaterEqual(result.metadata["processing_seconds"], 0)
 
-    def test_no_detection_falls_back_to_full_image(self):
-        processor = ImageProcessor(self.settings, FakeDetector([]), FakeRemover())
-        detected = processor.detect(image_bytes())
+    def test_removal_failure_is_reported(self):
+        remover = Mock()
+        remover.remove.side_effect = RuntimeError("empty mask")
+        with self.assertRaises(ProcessingError) as caught:
+            ImageProcessor(self.settings, remover).process(image_bytes())
+        self.assertEqual(caught.exception.code, "BACKGROUND_REMOVAL_FAILED")
 
-        self.assertEqual(detected.detection_method, "full_image_fallback")
-        self.assertEqual(len(detected.detections), 1)
-        self.assertEqual(detected.detections[0].confidence, 0.0)
-        self.assertEqual(detected.detections[0].bbox, (0.0, 0.0, 320.0, 180.0))
+    def test_processor_bypasses_remover_for_any_existing_alpha(self):
+        for alpha in (128, 255):
+            with self.subTest(alpha=alpha):
+                buffer = io.BytesIO()
+                Image.new("RGBA", (320, 180), (90, 120, 180, alpha)).save(buffer, format="PNG")
+                remover = Mock()
+                result = ImageProcessor(self.settings, remover).process(buffer.getvalue())
+                remover.remove.assert_not_called()
+                self.assertEqual(result.metadata["preprocessing"], "existing_alpha")
+                self.assertEqual(result.output.getchannel("A").getextrema(), (alpha, alpha))
 
-        result = processor.process_detection(detected)
-        self.assertEqual(result.metadata["detection_method"], "full_image_fallback")
-        self.assertEqual(result.metadata["crop_size"], [320, 180])
-        self.assertEqual(result.output.size, (320, 180))
+    def test_search_processes_opaque_image_and_reuses_existing_alpha(self):
+        from app.search.service import ImageSearchService
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "query.jpg"
+            source.write_bytes(image_bytes())
+            settings = replace(self.settings, output_directory=root / "output")
+            remover = Mock(wraps=FakeRemover())
+            processor = ImageProcessor(settings, remover)
+            factory = Mock(return_value=processor)
+            service = ImageSearchService(root / "public")
+            service._index = Mock(pca_dimension=128)
+            service._index.search.return_value = {
+                "matches": [], "metric": "cosine", "fallback_used": False,
+            }
+            service._index.stats.return_value = {"images": 1}
+
+            result = service.search(source, settings=settings, processor_factory=factory)
+            details = json.loads(result.details_json)
+            self.assertEqual(result.preprocessing, "birefnet_full_image")
+            self.assertEqual(result.query_image.mode, "RGBA")
+            self.assertEqual(result.query_image.size, (512, 512))
+            self.assertIn("preprocessing", details["timings_seconds"])
+            factory.assert_called_once()
+            remover.remove.assert_called_once()
+
+            opaque_rgba = root / "opaque_rgba.png"
+            Image.new("RGBA", (512, 512), (90, 120, 180, 255)).save(opaque_rgba)
+            result = service.search(opaque_rgba, settings=settings, processor_factory=factory)
+            self.assertEqual(result.preprocessing, "existing_alpha")
+            factory.assert_called_once()
+            remover.remove.assert_called_once()
+
+            transparent = root / "query.png"
+            FakeRemover().remove(Image.new("RGB", (320, 180), "orange")).save(transparent)
+            result = service.search(transparent, settings=settings, processor_factory=factory)
+            self.assertEqual(result.preprocessing, "existing_alpha")
+            factory.assert_called_once()
+            remover.remove.assert_called_once()
+
+    def test_ui_reuses_birefnet_processor(self):
+        from app.ui import get_processor
+
+        get_processor.cache_clear()
+        try:
+            with patch("app.ui.BackgroundRemover") as constructor:
+                first = get_processor(self.settings)
+                second = get_processor(self.settings)
+                self.assertIs(first, second)
+                constructor.assert_called_once_with(self.settings)
+        finally:
+            get_processor.cache_clear()
 
     def test_save_keeps_source_stem_and_uses_png(self):
-        detections = [Detection("tiger", 0.91, (40, 10, 280, 175))]
         with tempfile.TemporaryDirectory() as directory:
             settings = replace(self.settings, output_directory=Path(directory))
-            processor = ImageProcessor(settings, FakeDetector(detections), FakeRemover())
-            detected = processor.detect(image_bytes())
-            # Bytes do not carry a name; emulate the name preserved by Gradio.
-            detected.source_stem = "tiger_001"
-            result = processor.process_detection(detected, save_output=True)
+            processor = ImageProcessor(settings, FakeRemover())
+            result = processor.process(image_bytes(), source_stem="tiger_001", save_output=True)
             expected = Path(directory) / "tiger_001.png"
             self.assertEqual(result.saved_path, expected)
             self.assertTrue(expected.is_file())
@@ -141,7 +182,6 @@ class PipelineTests(unittest.TestCase):
                 self.assertEqual(saved.size, (320, 180))
 
     def test_batch_processes_all_images_and_creates_zip(self):
-        detections = [Detection("tiger", 0.91, (40, 10, 280, 175))]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             output_directory = root / "output"
@@ -155,7 +195,7 @@ class PipelineTests(unittest.TestCase):
             second_image.write_bytes(image_bytes())
 
             settings = replace(self.settings, output_directory=output_directory)
-            processor = ImageProcessor(settings, FakeDetector(detections), FakeRemover())
+            processor = ImageProcessor(settings, FakeRemover())
             result = processor.process_batch([first_image, second_image])
 
             self.assertEqual(result.success_count, 2)
@@ -175,27 +215,26 @@ class PipelineTests(unittest.TestCase):
                     report["items"][1]["input_file"], str(second_image.resolve())
                 )
 
-    def test_batch_uses_full_image_when_yolo_finds_nothing(self):
+    def test_batch_uses_full_image(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "animal.jpg"
             source.write_bytes(image_bytes())
             settings = replace(self.settings, output_directory=root / "output")
-            processor = ImageProcessor(settings, FakeDetector([]), FakeRemover())
+            processor = ImageProcessor(settings, FakeRemover())
 
             result = processor.process_batch([source])
 
             self.assertEqual(result.success_count, 1)
             self.assertEqual(result.failure_count, 0)
             self.assertEqual(
-                result.items[0].metadata["detection_method"],
-                "full_image_fallback",
+                result.items[0].metadata["preprocessing"],
+                "birefnet_full_image",
             )
-            self.assertEqual(result.items[0].metadata["crop_size"], [320, 180])
+            self.assertEqual(result.items[0].metadata["original_size"], [320, 180])
             self.assertTrue(result.archive_path.is_file())
 
     def test_batch_continues_after_invalid_image(self):
-        detections = [Detection("tiger", 0.91, (40, 10, 280, 175))]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             valid_image = root / "valid.jpg"
@@ -204,7 +243,7 @@ class PipelineTests(unittest.TestCase):
             invalid_image.write_bytes(b"not an image")
 
             settings = replace(self.settings, output_directory=root / "output")
-            processor = ImageProcessor(settings, FakeDetector(detections), FakeRemover())
+            processor = ImageProcessor(settings, FakeRemover())
             result = processor.process_batch([invalid_image, valid_image])
 
             self.assertEqual(result.success_count, 1)

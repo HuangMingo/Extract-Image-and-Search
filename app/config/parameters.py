@@ -5,17 +5,6 @@ OUTPUT_DIRECTORY = (
     r"D:\Documents\HỆ CƠ SỞ DỮ LIỆU ĐA PHƯƠNG TIỆN\BTL\remove_background image"
 )
 
-# YOLO
-YOLO_MODEL = "yolov8s-worldv2.pt"  # Chon model chuong trinh se su dung
-YOLO_CLASSES = ("animal",)
-YOLO_CONFIDENCE = (
-    0.05  # nguong do tin cay cua model rang doi tuong no vua phat hien dung
-)
-# voi class duoc yeu cau
-YOLO_IOU = 0.45
-YOLO_DEVICE = "auto"
-BBOX_PADDING = 0.15
-
 # Tách nền
 REMBG_MODEL = "birefnet-general"
 ALPHA_MATTING = True

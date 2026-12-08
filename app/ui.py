@@ -16,7 +16,7 @@ from app.search import (
     build_all_feature_charts,
     build_feature_chart,
 )
-from app.services import AnimalDetector, BackgroundRemover, ImageProcessor, ProcessingError
+from app.services import BackgroundRemover, ImageProcessor, ProcessingError
 from app.utils.validation import ImageValidationError, load_validated_image
 
 LOGGER = logging.getLogger(__name__)
@@ -48,9 +48,9 @@ _REQUEST_LOCK = Lock()
 
 @lru_cache(maxsize=1)
 def get_processor(settings: Settings | None = None) -> ImageProcessor:
-    """Khởi tạo YOLO và BiRefNet một lần, sau đó tái sử dụng."""
+    """Khởi tạo BiRefNet một lần, sau đó tái sử dụng."""
     settings = settings or Settings()
-    return ImageProcessor(settings, AnimalDetector(settings), BackgroundRemover(settings))
+    return ImageProcessor(settings, BackgroundRemover(settings))
 
 
 @lru_cache(maxsize=1)
@@ -198,7 +198,9 @@ def build_ui(output_directory: str | Path | None = None, settings: Settings | No
                     gr.Markdown("<span class='eyebrow'>Ảnh truy vấn</span>")
                     image_input = gr.Image(
                         type="filepath", label="Kéo thả hoặc chọn ảnh",
-                        image_mode="RGBA", format="png",
+                        # Keep the uploaded mode: converting JPEG to RGBA makes
+                        # Gradio try to save alpha pixels back to a JPEG file.
+                        image_mode=None, format="png",
                         sources=["upload", "clipboard"], height=330,
                     )
                     extract_button = gr.Button(

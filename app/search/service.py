@@ -116,13 +116,10 @@ class ImageSearchService:
         return self._index
 
     @staticmethod
-    def _has_useful_alpha(path: str | Path) -> bool:
+    def _has_alpha_channel(path: str | Path) -> bool:
         try:
             with Image.open(path) as opened:
-                if "A" not in opened.getbands():
-                    return False
-                alpha = np.asarray(opened.getchannel("A"))
-                return bool(np.any(alpha < 255) and np.any(alpha > 0))
+                return "A" in opened.getbands()
         except OSError:
             return False
 
@@ -151,7 +148,7 @@ class ImageSearchService:
             source, resolved_settings.output_directory
         )
         input_ready = time.perf_counter()
-        if self._has_useful_alpha(input_file):
+        if self._has_alpha_channel(input_file):
             with Image.open(input_file) as opened:
                 query_image = standardize_image(opened)
             preprocessing = "existing_alpha"
@@ -160,10 +157,9 @@ class ImageSearchService:
                 if processor_factory is None:
                     raise ValueError('Ảnh chưa tách nền cần bộ xử lý tách nền.')
                 processor = processor_factory()
-            detected = processor.detect(input_file)
-            removed = processor.process_detection(detected, selected_index=0)
+            removed = processor.process(input_file)
             query_image = standardize_image(removed.output)
-            preprocessing = removed.metadata.get("detection_method", "yolo_rembg")
+            preprocessing = removed.metadata["preprocessing"]
 
         preprocessing_ready = time.perf_counter()
         if progress is not None:

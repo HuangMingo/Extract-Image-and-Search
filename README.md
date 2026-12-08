@@ -2,11 +2,11 @@
 
 Ứng dụng triển khai pipeline được mô tả trong báo cáo Nhóm 13:
 
-`Ảnh đầu vào → sửa EXIF → YOLO → bounding box có padding → crop → rembg/BiRefNet + alpha matting → căn giữa không resize → PNG RGBA`
+`Ảnh đầu vào → sửa EXIF → rembg/BiRefNet trên toàn ảnh + alpha matting → căn giữa không resize → PNG RGBA`
 
-## Vì sao dùng YOLO-World?
+## Tách nền trực tiếp
 
-AnimalCut dùng YOLO-World với prompt mở `animal` để định vị ổn định nhiều loài mà không buộc YOLO phải phân loại chính xác từng loài. YOLO chỉ định vị đối tượng; mask tách nền do BiRefNet tạo.
+Ứng dụng đưa toàn bộ ảnh vào `birefnet-general`, không tải hoặc chạy YOLO-World/CLIP. BiRefNet tạo alpha mask; hệ thống giữ vùng tiền cảnh chính và alpha mềm ở biên. Đầu vào nên có một động vật làm chủ thể.
 
 ## Cài đặt
 
@@ -19,10 +19,7 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-`requirements.txt` cài CLIP trực tiếp từ kho Ultralytics dưới dạng ZIP, vì
-YOLO-World cần mô-đun này khi đặt prompt văn bản; máy không cần cài Git.
-
-Lần chạy đầu tiên cần Internet để tải `yolov8s-worldv2.pt` và checkpoint `birefnet-general`. Các lần sau dùng cache cục bộ. BiRefNet ưu tiên chất lượng biên nên tải và chạy chậm hơn U2Net.
+Lần chạy đầu tiên cần Internet nếu chưa có checkpoint `birefnet-general`. Các lần sau dùng cache cục bộ; phiên mô hình được tái sử dụng trong cùng tiến trình. Giữ nguyên alpha matting để so sánh tốc độ sau khi bỏ YOLO.
 
 ## Chạy ứng dụng
 
@@ -35,14 +32,15 @@ Giao diện hiện tại là một trang truy vấn duy nhất. Chọn ảnh, đ
 Trình duyệt sẽ mở giao diện tại địa chỉ Gradio hiển thị trong terminal. Quy trình sử dụng:
 
 1. Chọn ảnh JPG, JPEG, PNG hoặc WEBP.
-2. Nhấn **Phát hiện động vật**.
-3. Nếu ảnh có nhiều động vật, chọn đúng đối tượng trong danh sách.
-4. Nhấn **Tách nền** rồi tải PNG.
+2. Nhấn **Trích xuất đặc trưng & tìm kiếm**.
+3. Xem ảnh đã tách nền và các ảnh tương đồng.
 
 ### Tìm kiếm ảnh tương đồng
 
 1. Mở tab **Tìm kiếm ảnh**.
-2. Chọn ảnh truy vấn. PNG đã có alpha sẽ được dùng trực tiếp; JPG hoặc ảnh còn nền được đưa qua YOLO-World và BiRefNet trước khi trích xuất đặc trưng.
+2. Chọn ảnh truy vấn. PNG đã có alpha sẽ được dùng trực tiếp; JPG hoặc ảnh còn nền được đưa trực tiếp qua BiRefNet trước khi trích xuất đặc trưng.
+
+Quy tắc dựa trên sự hiện diện của kênh alpha: ảnh có kênh alpha luôn bỏ qua tách nền, kể cả khi toàn bộ alpha bằng 255. Ảnh không có kênh alpha mới chạy BiRefNet.
 3. Chọn `Cosine similarity` hoặc `Khoảng cách L2`, sau đó chọn số kết quả Top-K.
 4. Nhấn **Tìm ảnh tương đồng** để truy vấn kho ảnh. Với backend PostgreSQL, hệ thống dùng mô hình PCA 128 chiều đã lưu khi nạp dữ liệu; với backend local, chỉ mục được xây dựng từ ảnh trong `public` ở lần tìm kiếm đầu tiên.
 5. Xem ảnh đã chuẩn hóa 512×512, lưới kết quả và JSON chứa điểm tổng hợp, điểm PCA cùng bốn điểm thành phần.
@@ -57,7 +55,7 @@ Pipeline tìm kiếm dùng HSV toàn mặt 288 chiều, HSV lưới 2×2 có 1.1
 4. Xem thư viện kết quả và báo cáo từng ảnh.
 5. Nhấn **Tải toàn bộ kết quả (.zip)** để tải các PNG cùng `report.json`.
 
-Với mỗi ảnh, chương trình tự chọn detection có diện tích lớn nhất. Nếu YOLO không phát hiện, chương trình dùng toàn bộ ảnh làm vùng dự phòng cho BiRefNet; báo cáo ghi `detection_method` là `full_image_fallback`. Nếu một ảnh hỏng hoặc tách nền thất bại, ảnh đó được ghi vào báo cáo và các ảnh còn lại vẫn tiếp tục xử lý. Mỗi lần chạy batch được lưu trong một thư mục riêng để không ghi đè kết quả cũ.
+Với mỗi ảnh, chương trình tách nền trên toàn ảnh; báo cáo ghi `preprocessing` là `birefnet_full_image`. Nếu một ảnh hỏng hoặc tách nền thất bại, ảnh đó được ghi vào báo cáo và các ảnh còn lại vẫn tiếp tục xử lý. Mỗi lần chạy batch được lưu trong một thư mục riêng để không ghi đè kết quả cũ.
 
 ## Cấu hình
 
@@ -65,12 +63,6 @@ Chỉnh các tham số trong `app/config/parameters.py`; `Settings` đọc và k
 
 | Biến | Mặc định | Ý nghĩa |
 |---|---:|---|
-| `YOLO_MODEL` | `yolov8s-worldv2.pt` | Checkpoint YOLO-World |
-| `YOLO_CLASSES` | `animal` | Prompt YOLO-World; có thể nhập nhiều prompt, phân tách bằng dấu phẩy |
-| `YOLO_CONFIDENCE` | `0.10` | Ngưỡng phát hiện; nên hiệu chỉnh sau khi đánh giá từng bộ ảnh |
-| `YOLO_IOU` | `0.45` | Ngưỡng IoU/NMS |
-| `YOLO_DEVICE` | `auto` | `auto`, `cpu`, `0`, ... |
-| `BBOX_PADDING` | `0.15` | Padding 15% quanh bounding box |
 | `REMBG_MODEL` | `birefnet-general` | Model tách nền |
 | `ALPHA_MATTING` | `true` | Bật alpha matting |
 | `ALPHA_FOREGROUND_THRESHOLD` | `240` | Ngưỡng foreground |
@@ -108,7 +100,15 @@ Tùy chọn `decontaminate` có trong mã rembg hiện tại nhưng có thể ch
 python -m unittest discover -v
 ```
 
-Các test lõi không tải model: kiểm tra ảnh thật/ảnh hỏng, bbox có padding, giữ tỉ lệ và alpha, luồng thành công, và fallback toàn ảnh khi YOLO không phát hiện động vật.
+Các test lõi không tải model: kiểm tra ảnh thật/ảnh hỏng, giữ tỉ lệ và alpha, chuyển toàn bộ ảnh vào bộ tách nền, lỗi suy luận và xử lý batch.
+
+Đo tốc độ mô hình thật, chạy hai lần trên cùng ảnh trong một tiến trình:
+
+```powershell
+.venv/Scripts/python.exe tools/benchmark_background.py "duong-dan-anh.jpg" --runs 2
+```
+
+Lệnh kiểm tra tách riêng thời gian nạp mô hình và thời gian xử lý từng ảnh. Phần hiển thị thời gian trên giao diện được giữ nguyên.
 
 ## Cấu trúc
 
@@ -122,7 +122,6 @@ app/
     pipeline.py
     index.py
     service.py
-  services/detector.py
   services/background_remover.py
   services/image_processor.py
   utils/image_utils.py

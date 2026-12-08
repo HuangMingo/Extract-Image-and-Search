@@ -18,15 +18,6 @@ def _default_output_directory() -> Path:
 class Settings:
     """Validated application settings sourced from config/parameters.py."""
 
-    yolo_model: str = parameters.YOLO_MODEL
-    # A low default helps retain open-vocabulary detections. It remains
-    # configurable because score distributions differ between animal classes.
-    confidence: float = parameters.YOLO_CONFIDENCE
-    iou_threshold: float = parameters.YOLO_IOU
-    device: str = parameters.YOLO_DEVICE
-    allowed_classes: tuple[str, ...] = parameters.YOLO_CLASSES
-    bbox_padding: float = parameters.BBOX_PADDING
-
     rembg_model: str = parameters.REMBG_MODEL
     alpha_matting: bool = parameters.ALPHA_MATTING
     alpha_foreground_threshold: int = parameters.ALPHA_FOREGROUND_THRESHOLD
@@ -49,12 +40,6 @@ class Settings:
     max_image_pixels: int = parameters.MAX_IMAGE_PIXELS
 
     def __post_init__(self) -> None:
-        if not 0 < self.confidence <= 1:
-            raise ValueError("YOLO_CONFIDENCE must be in (0, 1].")
-        if not 0 <= self.iou_threshold <= 1:
-            raise ValueError("YOLO_IOU must be in [0, 1].")
-        if not 0 <= self.bbox_padding <= 1:
-            raise ValueError("BBOX_PADDING must be in [0, 1].")
         if not 0 <= self.alpha_background_threshold < self.alpha_foreground_threshold < 255:
             raise ValueError("Alpha thresholds must satisfy 0 <= background < foreground < 255.")
         if self.alpha_erode_size < 0:

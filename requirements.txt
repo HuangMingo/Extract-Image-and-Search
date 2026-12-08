@@ -7,8 +7,3 @@ psycopg[binary]>=3.2,<4
 python-dotenv>=1,<2
 scikit-image>=0.22,<1
 rembg[cpu]>=2.0.67,<3
-ultralytics>=8.3,<9
-# YOLO-World text prompts require Ultralytics CLIP. Use the archive URL so
-# Windows machines without Git can still install it with pip.
-https://github.com/ultralytics/CLIP/archive/refs/heads/main.zip
-

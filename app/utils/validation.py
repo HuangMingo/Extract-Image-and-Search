@@ -36,6 +36,8 @@ def _read_bytes(source: str | Path | bytes | bytearray | BinaryIO) -> bytes:
 def load_validated_image(
     source: str | Path | bytes | bytearray | BinaryIO,
     settings: Settings,
+    *,
+    preserve_alpha: bool = False,
 ) -> Image.Image:
     data = _read_bytes(source)
     if not data:
@@ -53,8 +55,8 @@ def load_validated_image(
             decoded.load()
             if decoded.width * decoded.height > settings.max_image_pixels:
                 raise ImageValidationError("Độ phân giải ảnh quá lớn.")
-            # YOLO and rembg receive the same orientation-corrected RGB pixels.
-            return ImageOps.exif_transpose(decoded).convert("RGB")
+            mode = "RGBA" if preserve_alpha and "A" in decoded.getbands() else "RGB"
+            return ImageOps.exif_transpose(decoded).convert(mode)
     except ImageValidationError:
         raise
     except (UnidentifiedImageError, OSError, ValueError) as exc:

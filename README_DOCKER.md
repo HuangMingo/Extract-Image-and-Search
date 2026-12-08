@@ -169,7 +169,7 @@ py -3.11 -m venv .venv
 
 `--check` chỉ kiểm tra kết nối và cấu trúc bảng, không nạp lại dữ liệu. Sau khi restore không cần chạy lại trích xuất, `--load-only` hay fit PCA. Mở địa chỉ Gradio được in trong terminal và thử tìm kiếm một ảnh để kiểm tra cả kết nối DB, ảnh và mô hình PCA.
 
-Lần chạy đầu các chức năng xử lý ảnh có thể tải checkpoint YOLO-World/BiRefNet. Có thể gửi kèm checkpoint/cache phù hợp nếu máy đích không có Internet.
+Lần chạy đầu các chức năng xử lý ảnh có thể tải checkpoint BiRefNet (`birefnet-general`). Ứng dụng không tải hoặc chạy YOLO-World. Có thể gửi kèm checkpoint/cache phù hợp nếu máy đích không có Internet.
 
 ## 8. Các lần chạy sau
 

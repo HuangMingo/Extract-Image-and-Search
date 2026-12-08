@@ -13,8 +13,7 @@ import zipfile
 from PIL import Image
 
 from app.config import Settings
-from app.services.detector import Detection
-from app.utils.image_utils import center_without_resize, draw_detections, expand_bbox
+from app.utils.image_utils import center_without_resize
 from app.utils.input_files import preserve_uploaded_input
 from app.utils.validation import ImageValidationError, load_validated_image
 
@@ -29,15 +28,6 @@ class ProcessingError(RuntimeError):
 
     def as_dict(self) -> dict[str, Any]:
         return {"success": False, "error_code": self.code, "message": self.message}
-
-
-@dataclass(slots=True)
-class DetectionResult:
-    image: Image.Image
-    preview: Image.Image
-    detections: list[Detection]
-    source_stem: str
-    detection_method: str = "yolo"
 
 
 @dataclass(slots=True)
@@ -105,90 +95,45 @@ class BatchProcessingResult:
 
 
 class ImageProcessor:
-    def __init__(self, settings: Settings, detector: Any, background_remover: Any) -> None:
+    def __init__(self, settings: Settings, background_remover: Any) -> None:
         self.settings = settings
-        self.detector = detector
         self.background_remover = background_remover
 
-    def detect(self, source: str | Path | bytes) -> DetectionResult:
-        try:
-            image = load_validated_image(source, self.settings)
-        except ImageValidationError as exc:
-            raise ProcessingError("INVALID_IMAGE", str(exc)) from exc
-        try:
-            detections = self.detector.detect(image)
-        except (RuntimeError, ValueError, OSError) as exc:
-            raise ProcessingError("DETECTION_FAILED", str(exc)) from exc
-        detection_method = "yolo"
-        if not detections:
-            # The input contract guarantees one animal per image. If YOLO's
-            # confidence is too low, let BiRefNet segment the complete frame
-            # instead of dropping an otherwise valid image.
-            width, height = image.size
-            detections = [
-                Detection(
-                    class_name="animal",
-                    confidence=0.0,
-                    bbox=(0.0, 0.0, float(width), float(height)),
-                )
-            ]
-            detection_method = "full_image_fallback"
-            LOGGER.warning(
-                "[DETECT] no YOLO detection; using full image bbox=%s",
-                detections[0].bbox,
-            )
-        source_stem = Path(source).stem if isinstance(source, (str, Path)) else "animal_result"
-        return DetectionResult(
-            image,
-            draw_detections(image, detections),
-            detections,
-            source_stem,
-            detection_method,
-        )
-
-    def process_detection(
+    def process(
         self,
-        detected: DetectionResult,
-        selected_index: int = 0,
+        source: str | Path | bytes,
         save_output: bool = False,
         save_directory: str | Path | None = None,
+        source_stem: str | None = None,
     ) -> ProcessingResult:
+        """Reuse an existing alpha channel, otherwise segment the complete image."""
         started = time.perf_counter()
-        if selected_index < 0 or selected_index >= len(detected.detections):
-            raise ProcessingError("INVALID_SELECTION", "Đối tượng được chọn không hợp lệ.")
-        detection = detected.detections[selected_index]
         try:
-            padded_bbox = expand_bbox(detection.bbox, detected.image.size, self.settings.bbox_padding)
-            LOGGER.info("[CROP] bbox=%s padded_bbox=%s", detection.bbox, padded_bbox)
-            crop = detected.image.crop(padded_bbox)
-            removed = self.background_remover.remove(crop)
-            LOGGER.info("[POST_PROCESS] preserve soft alpha; trim empty boundary")
-            output = center_without_resize(removed, detected.image.size)
-            LOGGER.info("[CENTER] output_size=%s scale=unchanged", output.size)
-        except ProcessingError:
-            raise
+            image = load_validated_image(source, self.settings, preserve_alpha=True)
+        except ImageValidationError as exc:
+            raise ProcessingError("INVALID_IMAGE", str(exc)) from exc
+        source_stem = source_stem or (Path(source).stem if isinstance(source, (str, Path)) else "animal_result")
+        has_alpha = "A" in image.getbands()
+        try:
+            removed = image if has_alpha else self.background_remover.remove(image)
+            output = center_without_resize(removed, image.size)
         except (RuntimeError, ValueError, OSError, MemoryError) as exc:
             code = "OUT_OF_MEMORY" if isinstance(exc, MemoryError) else "BACKGROUND_REMOVAL_FAILED"
             raise ProcessingError(code, str(exc)) from exc
 
-        elapsed = time.perf_counter() - started
-        preview = draw_detections(detected.image, detected.detections, selected_index)
         metadata = {
             "success": True,
-            "detection_method": detected.detection_method,
-            "class_name": detection.class_name,
-            "confidence": round(detection.confidence, 4),
-            "bbox": [round(value, 2) for value in detection.bbox],
-            "padded_bbox": list(padded_bbox),
-            "original_size": list(detected.image.size),
-            "crop_size": list(crop.size),
+            "preprocessing": "existing_alpha" if has_alpha else "birefnet_full_image",
+            "background_model": None if has_alpha else self.settings.rembg_model,
+            "original_size": list(image.size),
             "output_size": list(output.size),
             "resized": False,
-            "processing_seconds": round(elapsed, 3),
+            "processing_seconds": round(time.perf_counter() - started, 3),
         }
+        preview = image.copy()
         saved_path = None
         if save_output:
-            safe_stem = Path(detected.source_stem).name or "animal_result"
+            safe_stem = Path(source_stem).name or "animal_result"
             target_directory = Path(save_directory) if save_directory is not None else self.settings.output_directory
             saved_path = target_directory / f"{safe_stem}.png"
             try:
@@ -220,14 +165,12 @@ class ImageProcessor:
             source_name = source_path.name
             try:
                 input_file = preserve_uploaded_input(source_path, batch_directory)
-                detected = self.detect(input_file)
-                base_stem = Path(detected.source_stem).name or "animal_result"
+                base_stem = Path(input_file).stem or "animal_result"
                 occurrence = used_stems.get(base_stem, 0) + 1
                 used_stems[base_stem] = occurrence
-                detected.source_stem = base_stem if occurrence == 1 else f"{base_stem}_{occurrence}"
-                result = self.process_detection(
-                    detected,
-                    selected_index=0,
+                result = self.process(
+                    input_file,
+                    source_stem=base_stem if occurrence == 1 else f"{base_stem}_{occurrence}",
                     save_output=True,
                     save_directory=batch_directory,
                 )
