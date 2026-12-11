@@ -8,7 +8,7 @@ class ReweightTests(unittest.TestCase):
     def test_accepts_only_weight_change(self):
         config = json.loads(json.dumps(DEFAULT_CONFIG.as_dict()))
         previous = dict(config, weights=[['hsv_global', .2], ['hsv_spatial', .15],
-                                       ['lbp_spatial', .1], ['hog', .25], ['gabor_spatial', .3]])
+                                       ['lbp_spatial', .1], ['hog', .25], ['gabor_response_map', .3]])
         ensure_weights_only(previous, config)
 
     def test_rejects_extractor_parameter_change(self):

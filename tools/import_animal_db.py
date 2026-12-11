@@ -16,7 +16,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app.search.config import DEFAULT_CONFIG, FEATURE_DIMS, FEATURE_ORDER
+from app.search.config import DEFAULT_CONFIG, FEATURE_DIMS, FEATURE_ORDER, FEATURE_DB_COLUMNS, COMBINED_FEATURE_DIM
 from app.search.index import LocalSearchIndex, SearchItem
 from app.search.pipeline import extract_features
 from app.search.preprocess import prepare_image
@@ -47,12 +47,13 @@ def inspect_schema(connection):
     """).fetchall()
     columns = dict(rows)
     for name, dim in FEATURE_DIMS.items():
-        if columns.get(name) != f'vector({dim})':
-            raise ValueError(f'Invalid database column {name}: {columns.get(name)}')
+        column = FEATURE_DB_COLUMNS[name]
+        if columns.get(column) != f'vector({dim})':
+            raise ValueError(f'Invalid database column {column}: {columns.get(column)}')
     if columns.get('pca_features') != 'vector(128)':
         raise ValueError('Expected pca_features vector(128)')
-    if 'combined' in columns and columns['combined'] != 'vector(7176)':
-        raise ValueError('Expected combined vector(7176)')
+    if 'combined' in columns and columns['combined'] != f'vector({COMBINED_FEATURE_DIM})':
+        raise ValueError(f'Expected combined vector({COMBINED_FEATURE_DIM})')
     if not {'image_path', 'class_name', 'pca_model_id'} <= columns.keys():
         raise ValueError('Missing image_path / class_name / pca_model_id')
     return columns
@@ -70,7 +71,8 @@ def extract_dataset(root, destination):
         try:
             with Image.open(path) as opened:
                 normalized = standardize_image(opened)
-            result = extract_features(prepare_image(np.asarray(normalized, dtype=np.uint8)))
+            prepared = prepare_image(np.asarray(normalized, dtype=np.uint8))
+            result = extract_features(prepared)
             if result.combined is None:
                 raise ValueError('Invalid feature groups: ' + ', '.join(
                     name for name in FEATURE_ORDER if not result.features[name].valid))
@@ -136,18 +138,22 @@ def export_pgadmin(destination):
                                'extractor_version': config['extractor_version'],
                                'config_fingerprint': fingerprint,
                                'normalization': 'L2 per feature group',
-                               'pca_dimension': 128, 'pca_normalization': 'none'})
+                               'pca_dimension': 128, 'pca_normalization': 'none',
+                               'feature_weights': dict(config['weights']),
+                               'parameters': config,
+                               'pca_model_path': image_db_path(destination / 'pca_model.npz')})
         with csv_path.open('w', encoding='utf-8', newline='') as stream:
             writer = csv.writer(stream)
-            writer.writerow(names)
+            writer.writerow([FEATURE_DB_COLUMNS.get(n, n) for n in names])
             for i, path in enumerate(data['image_paths']):
                 row = {'image_path': image_db_path(path), 'class_name': str(data['labels'][i]),
                        'pca_model_id': model_id, 'metadata': metadata}
                 row.update({n: vector_text(data[n][i]) for n in (*FEATURE_ORDER, 'combined', 'pca_features')})
                 writer.writerow([row[n] for n in names])
         expected = len(data['image_paths'])
-    fields = ', '.join(names)
-    updates = ', '.join(f'{n}=EXCLUDED.{n}' for n in names if n != 'image_path')
+    columns = [FEATURE_DB_COLUMNS.get(n, n) for n in names]
+    fields = ', '.join(columns)
+    updates = ', '.join(f'{n}=EXCLUDED.{n}' for n in columns if n != 'image_path')
     # Avoid Unicode filenames when PostgreSQL on Windows opens the CSV.
     server_copy_path = Path(tempfile.mkdtemp(prefix='animal_vectors_')) / csv_path.name
     shutil.copyfile(csv_path, server_copy_path)
@@ -198,9 +204,9 @@ def load_dataset(connection, destination):
             if name in columns:
                 names.append(name)
         query = sql.SQL('INSERT INTO public.animal ({}) VALUES ({}) ON CONFLICT (image_path) DO UPDATE SET {}').format(
-            sql.SQL(',').join(map(sql.Identifier, names)),
+            sql.SQL(',').join(sql.Identifier(FEATURE_DB_COLUMNS.get(n, n)) for n in names),
             sql.SQL(',').join(sql.Placeholder() for _ in names),
-            sql.SQL(',').join(sql.SQL('{} = EXCLUDED.{}').format(sql.Identifier(n), sql.Identifier(n))
+            sql.SQL(',').join(sql.SQL('{} = EXCLUDED.{}').format(sql.Identifier(FEATURE_DB_COLUMNS.get(n, n)), sql.Identifier(FEATURE_DB_COLUMNS.get(n, n)))
                              for n in names if n != 'image_path'))
         image_paths = [image_db_path(path) for path in data['image_paths']]
         count = len(image_paths)
@@ -216,7 +222,10 @@ def load_dataset(connection, destination):
                                      'config_fingerprint': fingerprint,
                                      'normalization': 'L2 per feature group',
                                      'pca_normalization': 'none',
-                                     'pca_dimension': 128})}
+                                     'pca_dimension': 128,
+                                     'feature_weights': dict(config['weights']),
+                                     'parameters': config,
+                                     'pca_model_path': image_db_path(destination / 'pca_model.npz')})}
             row.update({name: vector_text(data[name][i]) for name in FEATURE_ORDER})
             connection.execute(query, [row[n] for n in names])
         # Verify every imported path belongs to this model before committing.
@@ -235,7 +244,7 @@ def load_dataset(connection, destination):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path('public'))
-    parser.add_argument('--output', type=Path, default=Path('output/database'))
+    parser.add_argument('--output', type=Path, default=Path('output/animal_group20_db/gabor_response_map_v1'))
     parser.add_argument('--extract-only', action='store_true')
     parser.add_argument('--load-only', action='store_true')
     parser.add_argument('--check', action='store_true')

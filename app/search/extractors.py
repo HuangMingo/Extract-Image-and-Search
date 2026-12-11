@@ -18,7 +18,7 @@ def _finalize(
     empty_regions: list[bool] | None = None,
 ) -> FeatureVector:
     vector = np.asarray(values, dtype=np.float32).reshape(-1)
-    expected = FEATURE_DIMS[name]
+    expected = 2048 if name == 'gabor_spatial' else FEATURE_DIMS[name]
     if vector.size != expected:
         raise ValueError(f"{name}: nhận {vector.size} chiều, cần {expected}.")
     if not np.all(np.isfinite(vector)) or np.any(vector < 0):
@@ -212,10 +212,10 @@ def extract_hog(
     )
 
 
-def extract_gabor_spatial(
+def _gabor_responses(
     prepared: PreparedImage, config: FeatureConfig = DEFAULT_CONFIG
-) -> FeatureVector:
-    """Mô tả texture theo lưới bằng năng lượng Gabor đa tỉ lệ, đa hướng."""
+) -> tuple[list[np.ndarray], np.ndarray]:
+    """Shared absolute responses and valid foreground centers for both descriptors."""
     gray = prepared.gray_128.astype(np.float32) / 255.0
     kernel_size = int(config.gabor_kernel_size)
     if kernel_size < 3 or kernel_size % 2 == 0:
@@ -256,9 +256,17 @@ def extract_gabor_spatial(
             kernel /= float(np.linalg.norm(kernel)) + config.l2_eps
             responses.append(np.abs(cv2.filter2D(gray, cv2.CV_32F, kernel)))
 
+    return responses, valid_centers
+
+
+def extract_gabor_spatial(
+    prepared: PreparedImage, config: FeatureConfig = DEFAULT_CONFIG
+) -> FeatureVector:
+    """Legacy 8x8 mean/std descriptor, retained for comparison in the database."""
+    responses, valid_centers = _gabor_responses(prepared, config)
     values: list[float] = []
     counts: list[int] = []
-    height, width = gray.shape
+    height, width = prepared.gray_128.shape
     for row in range(config.gabor_rows):
         y0 = row * height // config.gabor_rows
         y1 = (row + 1) * height // config.gabor_rows
@@ -285,10 +293,34 @@ def extract_gabor_spatial(
     )
 
 
+def extract_gabor_response_map(
+    prepared: PreparedImage, config: FeatureConfig = DEFAULT_CONFIG
+) -> FeatureVector:
+    """Area-pool masked responses; flatten filter, row, column, then normalize L2.
+
+    Keep absolute image coordinates: no foreground recentering or mask-density
+    division. Invalid/background centers contribute zero to the area average.
+    """
+    rows, cols = config.gabor_map_rows, config.gabor_map_cols
+    if (rows, cols) != (16, 16):
+        raise ValueError('Gabor response maps require the supported 16x16 layout.')
+    responses, valid_centers = _gabor_responses(prepared, config)
+    maps = [cv2.resize(response * valid_centers, (cols, rows),
+                       interpolation=cv2.INTER_AREA) for response in responses]
+    height, width = valid_centers.shape
+    counts = valid_centers.reshape(rows, height // rows, cols, width // cols).sum(axis=(1, 3)).reshape(-1)
+    return _finalize(
+        'gabor_response_map', np.stack(maps).reshape(-1), config,
+        valid_count=int(valid_centers.sum()),
+        region_valid_counts=counts.astype(int).tolist(),
+        empty_regions=(counts == 0).tolist(),
+    )
+
+
 EXTRACTORS = {
     "hsv_global": extract_hsv_global,
     "hsv_spatial": extract_hsv_spatial,
     "lbp_spatial": extract_lbp_spatial,
     "hog": extract_hog,
-    "gabor_spatial": extract_gabor_spatial,
+    "gabor_response_map": extract_gabor_response_map,
 }

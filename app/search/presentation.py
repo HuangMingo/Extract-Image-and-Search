@@ -15,7 +15,7 @@ FEATURE_TITLES = {
     "hsv_spatial": "Spatial Color Histogram · HSV 2×2",
     "lbp_spatial": "LBP Histogram · lưới 4×4",
     "hog": "HOG · Histogram of Oriented Gradients",
-    "gabor_spatial": "Gabor Texture · lưới 8×8",
+    "gabor_response_map": "gabor_spartial · bản đồ đáp ứng 16×16",
 }
 
 
@@ -74,13 +74,14 @@ def _parameters(name: str, config: FeatureConfig) -> str:
             f"pixels/cell={config.hog_pixels_per_cell}; cells/block={config.hog_cells_per_block}; "
             f"block norm={config.hog_block_norm}; transform_sqrt={config.hog_transform_sqrt}"
         )
-    if name == "gabor_spatial":
+    if name == "gabor_response_map":
         return (
-            f"gray {config.gray_size}×{config.gray_size}; lưới "
-            f"{config.gabor_rows}×{config.gabor_cols}; wavelengths="
+            f"gray {config.gray_size}×{config.gray_size}; bản đồ thu nhỏ "
+            f"{config.gabor_map_rows}×{config.gabor_map_cols}; wavelengths="
             f"{config.gabor_wavelengths}; orientations={config.gabor_orientations}; "
             f"kernel={config.gabor_kernel_size}×{config.gabor_kernel_size}; "
-            "thống kê mean/std trên alpha mask đã co"
+            "đáp ứng tuyệt đối; đặt vùng ngoài mask đã co về 0; INTER_AREA; "
+            "trải theo thứ tự bộ lọc → hàng → cột; không dùng mean/std từng ô"
         )
     raise KeyError(name)
 
@@ -94,13 +95,12 @@ def _region_labels(name: str, length: int, config: FeatureConfig) -> list[str]:
             f"(r{index // per_region // cols + 1}, c{index // per_region % cols + 1})"
             for index in range(length)
         ]
-    if name in {"lbp_spatial", "gabor_spatial"}:
-        per_region = (
-            config.lbp_bins
-            if name == "lbp_spatial"
-            else len(config.gabor_wavelengths) * config.gabor_orientations * 2
-        )
-        cols = config.lbp_cols if name == "lbp_spatial" else config.gabor_cols
+    if name == "gabor_response_map":
+        per_map = config.gabor_map_rows * config.gabor_map_cols
+        return [f"Bộ lọc {index // per_map + 1}" for index in range(length)]
+    if name == "lbp_spatial":
+        per_region = config.lbp_bins
+        cols = config.lbp_cols
         return [
             f"Vùng {index // per_region + 1} "
             f"(r{index // per_region // cols + 1}, c{index // per_region % cols + 1})"
@@ -131,8 +131,13 @@ def build_feature_chart(
         data["Nguồn HOG"] = np.where(
             indices < gray_dimension, "Ảnh xám", "Alpha mask"
         )
-    if feature.name in {"hsv_spatial", "lbp_spatial", "gabor_spatial"}:
+    if feature.name in {"hsv_spatial", "lbp_spatial", "gabor_response_map"}:
         data["Vùng"] = _region_labels(feature.name, dimension, config)[start:stop]
+    if feature.name == 'gabor_response_map':
+        per_map = config.gabor_map_rows * config.gabor_map_cols
+        data['Bộ lọc'] = indices // per_map + 1
+        data['Hàng'] = indices % per_map // config.gabor_map_cols + 1
+        data['Cột'] = indices % config.gabor_map_cols + 1
     dataframe = pd.DataFrame(data)
 
     minimum = float(np.min(vector))

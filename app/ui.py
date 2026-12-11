@@ -137,8 +137,8 @@ def _analyze(
         charts["lbp_spatial"].summary_markdown,
         charts["hog"].dataframe,
         charts["hog"].summary_markdown,
-        charts["gabor_spatial"].dataframe,
-        charts["gabor_spatial"].summary_markdown,
+        charts["gabor_response_map"].dataframe,
+        charts["gabor_response_map"].summary_markdown,
         output.feature_result,
         gr.Slider(maximum=max(0, charts["hog"].dimension - 1), value=0),
         f"Đã so sánh với **{search_details['index']['images']} ảnh** · "
@@ -211,7 +211,7 @@ def build_ui(output_directory: str | Path | None = None, settings: Settings | No
                     top_k = gr.Slider(1, 20, value=5, step=1, label="Top K")
                     metric = gr.Dropdown(
                         [("Cosine similarity", "cosine"), ("Khoảng cách L2", "euclidean")],
-                        value="cosine", label="Metric",
+                        value="euclidean", label="Metric",
                     )
                     gr.Markdown(
                         f"Hỗ trợ JPG, PNG, WEBP · tối đa {resolved_settings.max_upload_mb} MB.",
@@ -269,7 +269,7 @@ def build_ui(output_directory: str | Path | None = None, settings: Settings | No
                                 gabor_meta = gr.Markdown()
                                 gabor_plot = gr.LinePlot(
                                     x="Chỉ số", y="Giá trị", color="Vùng",
-                                    title="Gabor Texture · lưới 8×8",
+                                    title="gabor_spartial · bản đồ đáp ứng 16×16",
                                     x_title="Chỉ số vector ghép", y_title="Giá trị L2",
                                     tooltip="all", height=330,
                                 )

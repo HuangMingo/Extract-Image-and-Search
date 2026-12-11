@@ -16,7 +16,7 @@ from psycopg.types.json import Jsonb
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
-from app.search.config import DEFAULT_CONFIG, FEATURE_DIMS, FEATURE_ORDER
+from app.search.config import DEFAULT_CONFIG, FEATURE_DIMS, FEATURE_ORDER, FEATURE_DB_COLUMNS, COMBINED_FEATURE_DIM
 from app.search.index import LocalSearchIndex, SearchItem
 from app.search.postgres import connect_database, vector_literal
 
@@ -34,7 +34,7 @@ def ensure_weights_only(previous, current):
 
 
 def rebuild(output=None):
-    output = output or PROJECT_ROOT / 'output/database'
+    output = output or PROJECT_ROOT / 'output/animal_group20_db/gabor_response_map_v1'
     with np.load(output / 'pca_model.npz', allow_pickle=False) as model:
         previous = json.loads(str(model['config_json']))
         previous_id = str(model['model_id'])
@@ -53,12 +53,13 @@ def rebuild(output=None):
         with connect_database() as connection:
             # Concurrent searches remain allowed; concurrent writes wait until commit.
             connection.execute('LOCK TABLE public.animal IN SHARE ROW EXCLUSIVE MODE')
-            fields = sql.SQL(', ').join(sql.SQL('{}::text AS {}').format(sql.Identifier(n), sql.Identifier(n))
+            fields = sql.SQL(', ').join(sql.SQL('{}::text AS {}').format(sql.Identifier(FEATURE_DB_COLUMNS[n]), sql.Identifier(n))
                                        for n in FEATURE_ORDER)
             with connection.cursor(row_factory=psycopg.rows.dict_row) as cursor:
                 cursor.execute(sql.SQL('''SELECT id, image_path, class_name, {fields},
                     combined::text AS combined, pca_features::text AS pca_features,
-                    pca_model_id, metadata FROM public.animal ORDER BY id''').format(fields=fields))
+                    pca_model_id, metadata
+                    FROM public.animal ORDER BY id''').format(fields=fields))
                 rows = cursor.fetchall()
             if len(rows) < 129:
                 raise ValueError('PCA-128 requires at least 129 valid images.')
@@ -88,11 +89,12 @@ def rebuild(output=None):
                                 config_json=json.dumps(DEFAULT_CONFIG.as_dict()), feature_order=np.array(FEATURE_ORDER))
             np.savez_compressed(staged / 'features.npz', image_paths=np.array([r['image_path'] for r in rows]),
                                 labels=np.array([r['class_name'] for r in rows]), combined=combined,
-                                pca_features=index.pca_vectors, pca_model_id=model_id, **groups)
+                                pca_features=index.pca_vectors, pca_model_id=model_id,
+                                **groups)
             print(f'[PCA] Rebuilt {len(rows)} vectors with weights {DEFAULT_CONFIG.weights}', flush=True)
             # Use a staging table to verify changes, including preservation of every original group.
-            connection.execute('''CREATE TEMP TABLE reweight_updates (
-                id bigint PRIMARY KEY, combined vector(7176), pca_features vector(128), metadata jsonb
+            connection.execute(f'''CREATE TEMP TABLE reweight_updates (
+                id bigint PRIMARY KEY, combined vector({COMBINED_FEATURE_DIM}), pca_features vector(128), metadata jsonb
             ) ON COMMIT DROP''')
             with connection.cursor() as cursor:
                 with cursor.copy('COPY reweight_updates (id, combined, pca_features, metadata) FROM STDIN') as copy:
@@ -101,12 +103,14 @@ def rebuild(output=None):
                         metadata.update(config_version=DEFAULT_CONFIG.config_version,
                                         extractor_version=DEFAULT_CONFIG.extractor_version,
                                         config_fingerprint=DEFAULT_CONFIG.fingerprint,
-                                        feature_weights=dict(DEFAULT_CONFIG.weights))
+                                        feature_weights=dict(DEFAULT_CONFIG.weights),
+                                        parameters=DEFAULT_CONFIG.as_dict(),
+                                        pca_model_path=(output / 'pca_model.npz').relative_to(PROJECT_ROOT).as_posix())
                         copy.write_row((row['id'], vector_literal(combined[i]),
                                         vector_literal(index.pca_vectors[i]), Jsonb(metadata)))
             original_digest = connection.execute('''SELECT md5(string_agg(
                 id::text || image_path || coalesce(class_name,'') || hsv_global::text ||
-                hsv_spatial::text || lbp_spatial::text || hog::text || gabor_spatial::text,
+                hsv_spatial::text || lbp_spatial::text || hog::text || gabor_spartial::text,
                 '' ORDER BY id)) FROM public.animal''').fetchone()[0]
             updated = connection.execute('''UPDATE public.animal a SET combined=u.combined,
                 pca_features=u.pca_features, pca_model_id=%s, metadata=u.metadata
@@ -117,7 +121,7 @@ def rebuild(output=None):
                 AND a.pca_model_id=%s''', (model_id,)).fetchone()[0]
             current_digest = connection.execute('''SELECT md5(string_agg(
                 id::text || image_path || coalesce(class_name,'') || hsv_global::text ||
-                hsv_spatial::text || lbp_spatial::text || hog::text || gabor_spatial::text,
+                hsv_spatial::text || lbp_spatial::text || hog::text || gabor_spartial::text,
                 '' ORDER BY id)) FROM public.animal''').fetchone()[0]
             if updated != len(rows) or verified != len(rows) or current_digest != original_digest:
                 raise ValueError('Database verification failed; rolling back changes.')

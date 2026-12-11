@@ -16,7 +16,7 @@ from app.utils.input_files import preserve_uploaded_input
 from app.utils.validation import ImageValidationError, load_validated_image
 
 from .artifacts import save_hog_visualization
-from .config import FEATURE_ORDER
+from .config import DEFAULT_CONFIG, FEATURE_ORDER, FEATURE_DB_COLUMNS
 from .index import LocalSearchIndex, SearchItem
 from .models import FeatureResult
 from .pipeline import extract_features
@@ -24,6 +24,16 @@ from .preprocess import prepare_image
 from .postgres import PostgresSearchIndex
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+
+
+def _display_feature_names(value):
+    """Use database-facing feature names in public search metadata."""
+    if isinstance(value, dict):
+        return {FEATURE_DB_COLUMNS.get(key, key): _display_feature_names(item)
+                for key, item in value.items()}
+    if isinstance(value, list):
+        return [_display_feature_names(item) for item in value]
+    return value
 
 
 def _format_result_caption(match: dict[str, Any]) -> str:
@@ -162,19 +172,23 @@ class ImageSearchService:
             preprocessing = removed.metadata["preprocessing"]
 
         preprocessing_ready = time.perf_counter()
+        # Load the selected DB configuration before extracting the query, so its
+        # weights/fingerprint and PCA projection agree with the gallery.
+        index = self.get_index()
+        index_ready = time.perf_counter()
+        config = index.config if self.backend == 'postgres' else DEFAULT_CONFIG
         if progress is not None:
             progress(0.45, desc='Đang trích xuất 5 nhóm đặc trưng…')
-        prepared = prepare_image(np.asarray(query_image, dtype=np.uint8))
-        features = extract_features(prepared)
+        prepared = prepare_image(np.asarray(query_image, dtype=np.uint8), config=config)
+        features = extract_features(prepared, config=config)
         features_ready = time.perf_counter()
         save_hog_visualization(
             prepared,
             self.hog_output_directory,
             Path(input_file).stem,
+            config=config,
         )
         visualization_ready = time.perf_counter()
-        index = self.get_index()
-        index_ready = time.perf_counter()
         if progress is not None:
             progress(0.7, desc='Đang truy vấn PostgreSQL tìm ảnh tương đồng…')
         response = index.search(features, top_k=top_k, metric=metric)
@@ -208,10 +222,10 @@ class ImageSearchService:
             "timings_seconds": {
                 "input_validation": round(input_ready - started, 3),
                 "preprocessing": round(preprocessing_ready - input_ready, 3),
-                "feature_extraction": round(features_ready - preprocessing_ready, 3),
+                "feature_extraction": round(features_ready - index_ready, 3),
                 "hog_visualization": round(visualization_ready - features_ready, 3),
-                "index_initialization": round(index_ready - visualization_ready, 3),
-                "database_query": round(database_ready - index_ready, 3),
+                "index_initialization": round(index_ready - preprocessing_ready, 3),
+                "database_query": round(database_ready - visualization_ready, 3),
             },
             "index": index.stats(),
             "matches": response["matches"],
@@ -219,7 +233,7 @@ class ImageSearchService:
         return SearchOutput(
             query_image,
             gallery,
-            json.dumps(details, ensure_ascii=False, indent=2),
+            json.dumps(_display_feature_names(details), ensure_ascii=False, indent=2),
             features,
             preprocessing,
         )

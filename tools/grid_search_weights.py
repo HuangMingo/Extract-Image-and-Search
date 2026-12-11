@@ -21,7 +21,7 @@ from numba import njit, prange, set_num_threads
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from app.search.config import DEFAULT_CONFIG, FEATURE_DIMS, FEATURE_ORDER
+from app.search.config import DEFAULT_CONFIG, FEATURE_DIMS, FEATURE_ORDER, FEATURE_DB_COLUMNS
 from app.search.postgres import connect_database
 from app.search.scoring import zscore_scores
 
@@ -86,7 +86,7 @@ def query_results(similarities, weights, labels, paths, *, pca_distances=None):
 
 
 def load_dataset():
-    fields = sql.SQL(',').join(sql.SQL('{}::text AS {}').format(sql.Identifier(n), sql.Identifier(n))
+    fields = sql.SQL(',').join(sql.SQL('{}::text AS {}').format(sql.Identifier(FEATURE_DB_COLUMNS[n]), sql.Identifier(n))
                               for n in FEATURE_ORDER)
     with connect_database() as connection:
         with connection.cursor(row_factory=psycopg.rows.dict_row) as cursor:

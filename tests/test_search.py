@@ -71,7 +71,7 @@ class FeatureExtractionTests(unittest.TestCase):
         )
         charts = build_all_feature_charts(result, hog_start=256, hog_limit=128)
 
-        for name in ("hsv_global", "hsv_spatial", "lbp_spatial", "gabor_spatial"):
+        for name in ("hsv_global", "hsv_spatial", "lbp_spatial", "gabor_response_map"):
             self.assertEqual(len(charts[name].dataframe), result.features[name].dim)
             np.testing.assert_allclose(
                 charts[name].dataframe["Giá trị"].to_numpy(),
@@ -108,14 +108,14 @@ class FeatureExtractionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "NaN hoặc Infinity"):
             build_feature_chart(result.features["hog"])
 
-    def test_gabor_spatial_is_finite_and_uses_expected_dimension(self):
+    def test_gabor_response_map_is_finite_and_uses_expected_dimension(self):
         result = extract_features(
             prepare_image(np.asarray(rgba_fixture(), dtype=np.uint8))
         )
-        gabor = result.features["gabor_spatial"]
+        gabor = result.features["gabor_response_map"]
         self.assertTrue(gabor.valid)
-        self.assertEqual(gabor.dim, 2048)
-        self.assertEqual(len(gabor.region_valid_counts), 64)
+        self.assertEqual(gabor.dim, 4096)
+        self.assertEqual(len(gabor.region_valid_counts), 256)
         self.assertTrue(np.all(np.isfinite(gabor.l2_values)))
         self.assertAlmostEqual(float(np.linalg.norm(gabor.l2_values)), 1.0, places=5)
 
